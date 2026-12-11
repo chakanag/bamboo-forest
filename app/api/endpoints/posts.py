@@ -125,7 +125,7 @@ async def get_post(
     """
     try:
         redis_service = RedisService(redis_client)
-        post = await redis_service.get_post(post_id)
+        post = await redis_service.view_post(post_id)
 
         if not post:
             raise HTTPException(
@@ -168,16 +168,13 @@ async def recommend_post(
     try:
         redis_service = RedisService(redis_client)
 
-        # 게시글 존재 확인
-        post = await redis_service.get_post(post_id)
-        if not post:
+        # 추천 처리 (게시글 존재 확인 포함, 조회수는 올리지 않음)
+        result = await redis_service.recommend_post(post_id)
+        if result is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="게시글을 찾을 수 없습니다.",
             )
-
-        # 추천 처리
-        result = await redis_service.recommend_post(post_id)
 
         logger.info(f"게시글 추천됨: {post_id}, 추천수: {result['recommendations']}")
 
@@ -216,16 +213,13 @@ async def report_post(
     try:
         redis_service = RedisService(redis_client)
 
-        # 게시글 존재 확인
-        post = await redis_service.get_post(post_id)
-        if not post:
+        # 신고 처리 (게시글 존재 확인 포함, 조회수는 올리지 않음)
+        result = await redis_service.report_post(post_id)
+        if result is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="게시글을 찾을 수 없습니다.",
             )
-
-        # 신고 처리
-        result = await redis_service.report_post(post_id)
 
         logger.warning(f"게시글 신고됨: {post_id}, 신고수: {result['reports']}")
 

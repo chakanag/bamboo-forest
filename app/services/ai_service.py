@@ -4,16 +4,58 @@ AI 서비스
 OpenAI API를 사용하여 게시글의 카테고리 태깅 및 감정 분석을 수행합니다.
 """
 
-import asyncio
+import ast
+import json
 from typing import Optional
 
 import redis.asyncio as redis
 from openai import AsyncOpenAI
 
 from app.core.config import get_settings
+from app.services.redis_service import RedisService
 from loguru import logger
 
 settings = get_settings()
+
+MAX_TAG_LENGTH = 5
+MAX_TAGS = 3
+DEFAULT_TAGS = ["기타"]
+
+
+def parse_tags(text: Optional[str]) -> list[str]:
+    """
+    모델 응답에서 태그 리스트를 추출합니다.
+
+    JSON 리스트(["일상", "감성"])를 우선 읽고, 파이썬 리스트 표기(['일상'])도 허용합니다.
+    코드 블록(```)으로 감싸진 응답도 처리합니다. 읽을 수 없으면 기본 태그를 반환합니다.
+    """
+    if not text:
+        return list(DEFAULT_TAGS)
+
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        cleaned = cleaned.strip("`")
+        if cleaned.lower().startswith("json"):
+            cleaned = cleaned[4:]
+        cleaned = cleaned.strip()
+
+    parsed = None
+    for loader in (json.loads, ast.literal_eval):
+        try:
+            parsed = loader(cleaned)
+            break
+        except (ValueError, SyntaxError, TypeError):
+            continue
+
+    if not isinstance(parsed, list):
+        return list(DEFAULT_TAGS)
+
+    tags: list[str] = []
+    for tag in parsed:
+        tag = str(tag).strip().lstrip("#")[:MAX_TAG_LENGTH]
+        if tag and tag not in tags:
+            tags.append(tag)
+    return tags[:MAX_TAGS] or list(DEFAULT_TAGS)
 
 
 class AIService:
@@ -50,8 +92,8 @@ class AIService:
                         "role": "system",
                         "content": "당신은 익명 커뮤니티 게시글을 분석하여 태그를 생성하는 AI입니다. "
                         "게시글 내용을 읽고, 2-3개의 짧은 태그(한국어, 최대 5자)를 생성하세요. "
-                        "태그는 쉼표로 구분하여 JSON 형식의 리스트로 반환하세요. "
-                        "예: ['일상', '감성'] 또는 ['질문', '개발']",
+                        "태그만 JSON 배열로 반환하세요. "
+                        '예: ["일상", "감성"] 또는 ["질문", "개발"]',
                     },
                     {"role": "user", "content": content},
                 ],
@@ -60,25 +102,14 @@ class AIService:
             )
 
             # 응답 파싱
-            content_text = response.choices[0].message.content
-
-            # JSON 파싱 (안전하게 처리)
-            import ast
-
-            try:
-                tags = ast.literal_eval(content_text)
-                if isinstance(tags, list):
-                    tags = [str(tag)[:5] for tag in tags if tag]  # 태그 길이 제한
-                else:
-                    tags = []
-            except (ValueError, SyntaxError):
-                # 파싱 실패 시 기본 태그
-                tags = ["기타"]
+            tags = parse_tags(response.choices[0].message.content)
 
             logger.info(f"AI 태깅 완료: {post_id}, 태그: {tags}")
 
-            # Redis에 태그 업데이트
-            await self.redis.hset(f"post:{post_id}", "tags_json", str(tags))
+            # Redis에 태그 저장 (API가 읽는 'tags' 필드에 JSON으로, 만료된 글이면 저장 안 함)
+            saved = await RedisService(self.redis).update_tags(post_id, tags)
+            if not saved:
+                logger.info(f"AI 태깅 결과 버림 (게시글 만료): {post_id}")
 
             return tags
 
@@ -114,8 +145,6 @@ class AIService:
                 temperature=0.3,
                 max_tokens=50,
             )
-
-            import ast
 
             content_text = response.choices[0].message.content
             sentiment_data = ast.literal_eval(content_text)

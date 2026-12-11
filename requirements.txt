@@ -29,6 +29,7 @@ pytest==8.3.4
 pytest-asyncio==0.24.0
 pytest-cov==6.0.0
 httpx==0.27.2
+fakeredis[lua]==2.41.0  # 테스트용 가짜 Redis (Lua 스크립트 지원)
 
 # 코드 품질 도구
 black==24.10.0

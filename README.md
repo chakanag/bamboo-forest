@@ -42,8 +42,8 @@
 | **Backend** | **Python FastAPI** | 비동기 처리 지원, 높은 생산성, AI 라이브러리 연동 용이 |
 | **Database** | **Redis** | 게시글의 수명(TTL) 관리, 실시간 랭킹/조회수 처리 (Hot Data) |
 | **Database** | **Supabase (PostgreSQL)** | 영구 데이터 저장, 사용자 인증(Auth), 벡터 검색 (Cold Data) |
-| **Frontend** | **Flutter** | iOS/Android/Web 크로스 플랫폼 지원, 심플한 UI 구현 |
-| **AI/ML** | **OpenAI API / LangChain** | 글 카테고리 분류, 요약, 감정 분석 |
+| **Frontend** | **Web 우선 (예정)** | 웹을 먼저 만들고 iOS·Android는 네이티브로 따로 개발. 기존 Flutter 앱은 `archive/flutter-app` 태그에 보관 |
+| **AI/ML** | **OpenAI API** | 글 카테고리 분류, 요약, 감정 분석 |
 | **Infra** | **Docker** | 개발 환경의 일관성 유지 (Redis 등) |
 
 ---
@@ -52,7 +52,7 @@
 
 ```mermaid
 graph TD
-    User[User Client (Flutter)] -->|API Request| API[FastAPI Gateway]
+    User[User Client (Web)] -->|API Request| API[FastAPI Gateway]
     
     subgraph "Backend Logic"
         API -->|1. Write/Read (TTL)| Redis[(Redis Cache)]
@@ -124,7 +124,7 @@ uvicorn app.main:app --reload
 
 [ ] Phase 2: Client & AI
 
-[ ] Flutter 기본 UI (타임라인) 구현
+[ ] 웹 기본 UI (타임라인) 구현 (Flutter 앱은 `archive/flutter-app` 태그에 보관)
 
 [ ] OpenAI API 연동 (자동 태깅)
 

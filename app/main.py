@@ -68,7 +68,7 @@ app = FastAPI(
 )
 
 # CORS 미들웨어 설정
-# 개발(debug) 환경: 모든 오리진 허용 (Flutter 크롬 앱 포트가 매번 다를 수 있음)
+# 개발(debug) 환경: 모든 오리진 허용 (로컬 프론트 개발 서버 포트가 매번 다를 수 있음)
 # 프로덕션: .env의 ALLOWED_ORIGINS만 허용
 _cors_origins = ["*"] if settings.debug else settings.allowed_origins_list
 app.add_middleware(

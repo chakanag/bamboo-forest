@@ -62,10 +62,10 @@ async def create_post(
         return PostResponse(**post_data)
 
     except Exception as e:
-        logger.error(f"게시글 생성 실패: {str(e)}")
+        logger.exception("게시글 생성 실패")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"게시글 생성에 실패했습니다: {str(e)}",
+            detail="게시글 생성에 실패했습니다.",
         )
 
 
@@ -96,10 +96,10 @@ async def get_posts(
         return PostListResponse(**result)
 
     except Exception as e:
-        logger.error(f"게시글 목록 조회 실패: {str(e)}")
+        logger.exception("게시글 목록 조회 실패")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"게시글 목록 조회에 실패했습니다: {str(e)}",
+            detail="게시글 목록 조회에 실패했습니다.",
         )
 
 
@@ -138,10 +138,10 @@ async def get_post(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"게시글 조회 실패: {post_id}, 에러: {str(e)}")
+        logger.exception(f"게시글 조회 실패: {post_id}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"게시글 조회에 실패했습니다: {str(e)}",
+            detail="게시글 조회에 실패했습니다.",
         )
 
 
@@ -183,10 +183,10 @@ async def recommend_post(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"게시글 추천 실패: {post_id}, 에러: {str(e)}")
+        logger.exception(f"게시글 추천 실패: {post_id}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"게시글 추천에 실패했습니다: {str(e)}",
+            detail="게시글 추천에 실패했습니다.",
         )
 
 
@@ -228,10 +228,10 @@ async def report_post(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"게시글 신고 실패: {post_id}, 에러: {str(e)}")
+        logger.exception(f"게시글 신고 실패: {post_id}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"게시글 신고에 실패했습니다: {str(e)}",
+            detail="게시글 신고에 실패했습니다.",
         )
 
 
@@ -265,8 +265,8 @@ async def get_ranking(
         return posts
 
     except Exception as e:
-        logger.error(f"랭킹 조회 실패: {rank_type}, 에러: {str(e)}")
+        logger.exception(f"랭킹 조회 실패: {rank_type}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"랭킹 조회에 실패했습니다: {str(e)}",
+            detail="랭킹 조회에 실패했습니다.",
         )

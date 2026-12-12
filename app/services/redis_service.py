@@ -109,16 +109,24 @@ class RedisService:
         if not isinstance(tags, list):
             tags = []
 
+        status = post_data.get("status", PostStatus.ACTIVE.value)
+        # 블라인드된 글은 본문과 태그를 응답에 싣지 않습니다.
+        if status == PostStatus.BLINDED.value:
+            content = ""
+            tags = []
+        else:
+            content = post_data.get("content")
+
         return {
             "id": post_id,
-            "content": post_data.get("content"),
+            "content": content,
             "created_at": post_data.get("created_at"),
             "ttl_seconds": max(0, ttl),
             "tags": [str(t) for t in tags],
             "views": int(post_data.get("views", 0)),
             "recommendations": int(post_data.get("recommendations", 0)),
             "reports": int(post_data.get("reports", 0)),
-            "status": post_data.get("status", PostStatus.ACTIVE.value),
+            "status": status,
         }
 
     async def get_post(self, post_id: str) -> Optional[dict]:

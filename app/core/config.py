@@ -31,7 +31,8 @@ class Settings(BaseSettings):
     # FastAPI 설정
     app_name: str = "Anonymous Bamboo Forest"
     app_version: str = "1.0.0"
-    debug: bool = True
+    # 운영 기본값은 False. 개발할 때만 .env에서 DEBUG=True로 켭니다.
+    debug: bool = False
     host: str = "0.0.0.0"
     port: int = 8000
 

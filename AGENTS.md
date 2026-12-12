@@ -7,8 +7,8 @@ Time-limited anonymous community service (Korean: 익명 대나무숲). Posts ex
 - **Backend**: Python FastAPI (async)
 - **Hot Data**: Redis (TTL, rankings, view counts)
 - **Cold Data**: Supabase (PostgreSQL for permanent storage, auth, vector search)
-- **Frontend**: Flutter (iOS/Android/Web)
-- **AI/ML**: OpenAI API / LangChain (categorization, sentiment analysis)
+- **Frontend**: Web first (planned); native iOS/Android later. The old Flutter app is archived at git tag `archive/flutter-app` and is no longer in main.
+- **AI/ML**: OpenAI API (categorization, sentiment analysis)
 - **Infra**: Docker & Docker Compose
 
 ## Build/Run Commands

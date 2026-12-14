@@ -7,12 +7,15 @@ FastAPI 애플리케이션 엔트리 포인트
 import asyncio
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.deps import get_star_store
+from app.api.endpoints.auth import router as auth_router
 from app.api.endpoints.posts import router as posts_router
 from app.core.config import get_settings, close_connections, logger
+from app.services.lifecycle import migrate_promoted
 from app.services.redis_service import RedisService
 from app.core.config import get_redis
 
@@ -33,14 +36,19 @@ async def lifespan(app: FastAPI):
     # 인덱스 정리 작업 시작 (백그라운드 코루틴)
     redis_client = await get_redis()
     redis_service = RedisService(redis_client)
+    star_store = get_star_store()
 
     async def cleanup_task():
-        """주기적 인덱스 정리 작업"""
+        """주기적 정리: 만료 인덱스 정리 + 영구 승격된 별 저장(실패분 재시도)"""
         while True:
             try:
                 await redis_service.cleanup_expired_indexes()
             except Exception as e:
                 logger.error(f"인덱스 정리 실패: {str(e)}")
+            try:
+                await migrate_promoted(redis_service, star_store)
+            except Exception as e:
+                logger.error(f"영구 승격 처리 실패: {str(e)}")
             await asyncio.sleep(30)  # 30초마다 실행
 
     # 백그라운드 작업 시작
@@ -102,6 +110,7 @@ async def global_exception_handler(request, exc):
 
 
 # 라우터 등록
+app.include_router(auth_router)
 app.include_router(posts_router)
 
 

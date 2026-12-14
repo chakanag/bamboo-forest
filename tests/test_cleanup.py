@@ -10,16 +10,16 @@ from app.core.config import Settings
 from app.services.redis_service import RedisService
 
 
-def _create(client, content="테스트 게시글"):
-    response = client.post("/api/v1/posts/", json={"content": content})
+def _create(client, auth, content="테스트 게시글"):
+    response = client.post("/api/v1/posts/", json={"content": content}, headers=auth)
     assert response.status_code == 201
     return response.json()["id"]
 
 
-def test_blinded_post_detail_hides_content_and_tags(client):
-    post_id = _create(client, "가려져야 할 내용")
+def test_blinded_post_detail_hides_content_and_tags(client, auth, new_user):
+    post_id = _create(client, auth, "가려져야 할 내용")
     for _ in range(50):
-        client.post(f"/api/v1/posts/{post_id}/report")
+        client.post(f"/api/v1/posts/{post_id}/report", headers=new_user())
 
     data = client.get(f"/api/v1/posts/{post_id}").json()
 
@@ -28,8 +28,8 @@ def test_blinded_post_detail_hides_content_and_tags(client):
     assert data["tags"] == []
 
 
-def test_active_post_detail_keeps_content(client):
-    post_id = _create(client, "보여야 할 내용")
+def test_active_post_detail_keeps_content(client, auth):
+    post_id = _create(client, auth, "보여야 할 내용")
     assert client.get(f"/api/v1/posts/{post_id}").json()["content"] == "보여야 할 내용"
 
 

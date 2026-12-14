@@ -1,0 +1,64 @@
+"""
+API 공통 의존성: 익명 사용자, 클라이언트 IP, 영원히 남는 별 저장소
+"""
+
+from typing import Optional
+
+from fastapi import Depends, HTTPException, Request, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+from app.core.anon import hash_ip, verify_token
+from app.core.config import get_settings
+from app.services.star_store import StarStore, build_star_store
+
+_bearer = HTTPBearer(
+    auto_error=False,
+    description="POST /api/v1/auth/anonymous 로 받은 익명 토큰",
+)
+
+_star_store: Optional[StarStore] = None
+
+
+def get_star_store() -> StarStore:
+    """영원히 남는 별 저장소 (프로세스당 하나)"""
+    global _star_store
+    if _star_store is None:
+        _star_store = build_star_store(get_settings())
+    return _star_store
+
+
+async def optional_anon(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(_bearer),
+) -> Optional[str]:
+    """토큰이 있으면 익명 ID, 없으면 None. 잘못된 토큰은 401입니다."""
+    if credentials is None:
+        return None
+    anon_id = verify_token(credentials.credentials)
+    if anon_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="익명 토큰이 올바르지 않아요. 새로 받아 주세요.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return anon_id
+
+
+async def require_anon(anon_id: Optional[str] = Depends(optional_anon)) -> str:
+    """익명 토큰이 꼭 필요한 요청(작성·공감·신고)"""
+    if anon_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="익명 토큰이 필요해요.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return anon_id
+
+
+def client_ip_hash(request: Request) -> str:
+    """속도 제한용 IP 해시. 원래 IP는 저장하지 않습니다."""
+    ip = request.client.host if request.client else "unknown"
+    if get_settings().trust_forwarded_for:
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            ip = forwarded.split(",")[0].strip() or ip
+    return hash_ip(ip)

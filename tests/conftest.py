@@ -4,7 +4,9 @@
 - 실제 Redis 대신 fakeredis(Lua 지원)를 테스트마다 새로 만들어 주입합니다.
   → 로컬에 Redis를 띄우지 않아도 되고, 테스트끼리 데이터가 섞이지 않습니다.
 - OpenAI 클라이언트는 가짜로 바꿔서 실제 API를 호출하지 않습니다 (비용·네트워크 없음).
-- 비즈니스 설정값은 .env와 상관없이 고정합니다.
+- 영원히 남는 별 저장소는 테스트마다 새 메모리 SQLite를 씁니다 (Supabase 없음).
+- 비즈니스 설정값은 .env와 상관없이 고정합니다. 속도 제한은 크게 열어 두고,
+  속도 제한 테스트에서만 낮춥니다.
 """
 
 import os
@@ -15,10 +17,21 @@ _TEST_ENV = {
     "SUPABASE_KEY": "test-key",
     "OPENAI_API_KEY": "test-key",
     "DEBUG": "true",
+    "ANON_TOKEN_SECRET": "test-secret",
+    "STAR_STORE_BACKEND": "sqlite",
+    "STAR_STORE_SQLITE_PATH": ":memory:",
     "POST_DEFAULT_TTL": "600",
-    "RECOMMENDATION_EXTENSION_TTL": "300",
-    "RECOMMENDATION_EXTENSION_THRESHOLD": "100",
+    "STAR_VIEW_POINTS": "1",
+    "STAR_RECOMMEND_POINTS": "5",
+    "STAR_SECONDS_PER_POINT": "60",
+    "STAR_MAX_TTL": "86400",
+    "STAR_PERMANENT_SCORE": "100",
     "REPORT_BLIND_THRESHOLD": "50",
+    "RATE_LIMIT_TOKEN_PER_HOUR": "100000",
+    "RATE_LIMIT_POST_PER_MINUTE": "100000",
+    "RATE_LIMIT_POST_PER_HOUR": "100000",
+    "RATE_LIMIT_POST_IP_PER_MINUTE": "100000",
+    "RATE_LIMIT_REACTION_PER_MINUTE": "100000",
     "LOG_LEVEL": "WARNING",
 }
 os.environ.update(_TEST_ENV)
@@ -29,8 +42,10 @@ import fakeredis  # noqa: E402
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
+from app.api.deps import get_star_store  # noqa: E402
 from app.core.config import get_redis  # noqa: E402
 from app.main import app  # noqa: E402
+from app.services.star_store import SqliteStarStore  # noqa: E402
 
 FAKE_AI_REPLY = '["일상", "감성"]'
 
@@ -82,14 +97,41 @@ def sync_redis(fake_server):
 
 
 @pytest.fixture
-def client(fake_server):
+def star_store():
+    """테스트마다 비어 있는 영구 저장소 (메모리 SQLite)"""
+    store = SqliteStarStore(":memory:")
+    yield store
+    store.close()
+
+
+@pytest.fixture
+def client(fake_server, star_store):
     # TestClient는 요청마다 이벤트 루프가 달라질 수 있어, 요청마다 같은 가짜 서버에
     # 붙는 새 클라이언트를 만들어 줍니다 (실제 앱의 연결 풀과 같은 역할).
     async def _override_get_redis():
         return fakeredis.FakeAsyncRedis(server=fake_server, decode_responses=True)
 
     app.dependency_overrides[get_redis] = _override_get_redis
+    app.dependency_overrides[get_star_store] = lambda: star_store
     # lifespan(정리 작업 루프)은 띄우지 않습니다: with 블록 없이 사용
     test_client = TestClient(app)
     yield test_client
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def new_user(client):
+    """새 익명 사용자를 만들어 Authorization 헤더를 돌려주는 함수"""
+
+    def _new_user() -> dict:
+        response = client.post("/api/v1/auth/anonymous")
+        assert response.status_code == 201, response.text
+        return {"Authorization": f"Bearer {response.json()['token']}"}
+
+    return _new_user
+
+
+@pytest.fixture
+def auth(new_user):
+    """테스트 기본 익명 사용자 한 명의 헤더"""
+    return new_user()

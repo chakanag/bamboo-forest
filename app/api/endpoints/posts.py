@@ -1,272 +1,312 @@
 """
-게시글 API 엔드포인트
+별(게시글) API 엔드포인트
 
-게시글 생성, 조회, 추천, 신고 기능을 제공합니다.
+별 생성, 조회, 공감, 신고, 랭킹, 영원히 남는 별 목록을 제공합니다.
+
+- 읽기(목록·상세·랭킹·영원히 남는 별)는 토큰 없이 됩니다.
+- 작성·공감·신고는 익명 토큰이 필요합니다.
+- 상세 조회는 토큰이 있을 때만, 익명 ID당 한 번 조회수와 점수를 올립니다.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
-from typing import Literal
+from typing import Literal, Optional
 
 import redis.asyncio as redis
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from loguru import logger
 
+from app.api.deps import client_ip_hash, get_star_store, optional_anon, require_anon
 from app.core.config import get_redis, get_settings
 from app.schemas.post import (
     PostCreate,
-    PostResponse,
     PostListResponse,
     PostRecommendResponse,
     PostReportResponse,
+    PostResponse,
+    PostStatus,
 )
-from app.services.redis_service import RedisService
+from app.services import redis_service as rs
 from app.services.ai_service import AIService
-from loguru import logger
+from app.services.lifecycle import migrate_promoted, star_to_post
+from app.services.rate_limit import Rule, enforce
+from app.services.redis_service import RedisService, brightness
+from app.services.star_store import StarStore
 
 router = APIRouter(prefix="/api/v1/posts", tags=["posts"])
 settings = get_settings()
+
+NOT_FOUND_DETAIL = "게시글을 찾을 수 없습니다."
+
+
+def _not_found() -> HTTPException:
+    return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NOT_FOUND_DETAIL)
+
+
+def _server_error(detail: str) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=detail)
+
+
+async def _reaction_limit(redis_client: redis.Redis, anon_id: str) -> None:
+    await enforce(
+        redis_client,
+        Rule("react", anon_id, settings.rate_limit_reaction_per_minute, 60),
+    )
 
 
 @router.post("/", response_model=PostResponse, status_code=status.HTTP_201_CREATED)
 async def create_post(
     background_tasks: BackgroundTasks,
     post: PostCreate,
+    anon_id: str = Depends(require_anon),
+    ip_hash: str = Depends(client_ip_hash),
     redis_client: redis.Redis = Depends(get_redis),
 ):
-    """
-    새로운 게시글 생성
-
-    게시글을 생성하고 Redis에 저장합니다. AI 태깅은 백그라운드에서 비동기로 처리됩니다.
-
-    Args:
-        post: 게시글 생성 데이터
-        redis_client: Redis 클라이언트 (의존성 주입)
-        background_tasks: FastAPI 백그라운드 작업
-
-    Returns:
-        PostResponse: 생성된 게시글 정보
-    """
+    """새 별 만들기. AI 태깅은 백그라운드에서 처리됩니다."""
+    await enforce(
+        redis_client,
+        Rule("post:m", anon_id, settings.rate_limit_post_per_minute, 60),
+        Rule("post:h", anon_id, settings.rate_limit_post_per_hour, 3600),
+        Rule("post:ip", ip_hash, settings.rate_limit_post_ip_per_minute, 60),
+    )
     try:
-        # Redis 서비스 인스턴스 생성
         redis_service = RedisService(redis_client)
-
-        # 게시글 생성 (초기에는 빈 태그)
-        post_data = await redis_service.create_post(post.content, tags=[])
-
-        # AI 태깅을 백그라운드에서 비동기 처리
-        ai_service = AIService(redis_client)
-        background_tasks.add_task(
-            ai_service.tag_post, post_data["id"], post_data["content"]
+        post_data = await redis_service.create_post(
+            post.content, tags=[], author_id=anon_id, content_type=post.content_type
         )
 
-        logger.info(f"게시글 생성됨: {post_data['id']}")
+        ai_service = AIService(redis_client)
+        background_tasks.add_task(ai_service.tag_post, post_data["id"], post_data["content"])
 
         return PostResponse(**post_data)
 
-    except Exception as e:
+    except Exception:
         logger.exception("게시글 생성 실패")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="게시글 생성에 실패했습니다.",
-        )
+        raise _server_error("게시글 생성에 실패했습니다.")
 
 
 @router.get("/", response_model=PostListResponse)
 async def get_posts(
-    page: int = 1,
-    per_page: int = 20,
+    page: int = Query(1, ge=1),
+    per_page: int = Query(20, ge=1),
     redis_client: redis.Redis = Depends(get_redis),
 ):
-    """
-    활성 게시글 목록 조회
-
-    최근 생성된 활성 게시글 목록을 페이지네이션으로 조회합니다.
-
-    Args:
-        page: 페이지 번호 (기본값: 1)
-        per_page: 페이지당 게시글 수 (기본값: 20, 최대: 100)
-        redis_client: Redis 클라이언트
-
-    Returns:
-        PostListResponse: 게시글 목록
-    """
+    """살아 있는 별 목록 (최신순)"""
     try:
         per_page = min(per_page, 100)  # 최대 100개 제한
-        redis_service = RedisService(redis_client)
-        result = await redis_service.get_active_posts(page, per_page)
-
+        result = await RedisService(redis_client).get_active_posts(page, per_page)
         return PostListResponse(**result)
 
-    except Exception as e:
+    except Exception:
         logger.exception("게시글 목록 조회 실패")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="게시글 목록 조회에 실패했습니다.",
+        raise _server_error("게시글 목록 조회에 실패했습니다.")
+
+
+@router.get("/permanent", response_model=PostListResponse)
+async def get_permanent_posts(
+    page: int = Query(1, ge=1),
+    per_page: int = Query(20, ge=1),
+    store: StarStore = Depends(get_star_store),
+):
+    """영원히 남는 별 목록 (별자리, 최근 승격순)"""
+    try:
+        per_page = min(per_page, 100)
+        stars, total = await store.list_stars(page, per_page)
+        return PostListResponse(
+            posts=[PostResponse(**star_to_post(s)) for s in stars],
+            total=total,
+            page=page,
+            per_page=per_page,
         )
+
+    except Exception:
+        logger.exception("영원히 남는 별 목록 조회 실패")
+        raise _server_error("영원히 남는 별 목록 조회에 실패했습니다.")
+
+
+async def _settle_promotion(redis_service: RedisService, store: StarStore, post_id: str) -> None:
+    """승격된 별을 바로 영구 저장소로 옮겨 봅니다. 실패해도 정리 주기에 다시 시도됩니다."""
+    await migrate_promoted(redis_service, store, [post_id])
 
 
 @router.get("/{post_id}", response_model=PostResponse)
 async def get_post(
     post_id: str,
+    anon_id: Optional[str] = Depends(optional_anon),
     redis_client: redis.Redis = Depends(get_redis),
+    store: StarStore = Depends(get_star_store),
 ):
-    """
-    게시글 상세 조회
-
-    특정 게시글의 상세 정보를 조회합니다. 조회수가 증가합니다.
-
-    Args:
-        post_id: 게시글 ID
-        redis_client: Redis 클라이언트
-
-    Returns:
-        PostResponse: 게시글 상세 정보
-
-    Raises:
-        HTTPException: 게시글을 찾을 수 없는 경우 (404)
-    """
+    """별 상세. 토큰이 있으면 익명 ID당 한 번 조회수와 점수가 오릅니다."""
     try:
         redis_service = RedisService(redis_client)
-        post = await redis_service.view_post(post_id)
 
-        if not post:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="게시글을 찾을 수 없습니다.",
-            )
+        if anon_id:
+            engagement = await redis_service.view_post(post_id, anon_id)
+            if engagement.promoted or engagement.code == rs.PENDING_PERMANENT:
+                await _settle_promotion(redis_service, store, post_id)
 
-        return PostResponse(**post)
+        post = await redis_service.get_post(post_id)
+        if post:  # 살아 있는 별, 또는 승격됐지만 아직 옮기지 못한 별
+            return PostResponse(**post)
+
+        # Redis에 없으면 영원히 남는 별일 수 있습니다.
+        if anon_id:
+            await store.react(post_id, anon_id, "view", settings.report_blind_threshold)
+        star = await store.get_star(post_id)
+        if star is None:
+            raise _not_found()
+        return PostResponse(**star_to_post(star))
 
     except HTTPException:
         raise
-    except Exception as e:
+    except Exception:
         logger.exception(f"게시글 조회 실패: {post_id}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="게시글 조회에 실패했습니다.",
-        )
+        raise _server_error("게시글 조회에 실패했습니다.")
 
 
 @router.post("/{post_id}/recommend", response_model=PostRecommendResponse)
 async def recommend_post(
     post_id: str,
+    anon_id: str = Depends(require_anon),
     redis_client: redis.Redis = Depends(get_redis),
+    store: StarStore = Depends(get_star_store),
 ):
     """
-    게시글 추천
-
-    게시글을 추천합니다. 100번째 추천마다 5분 TTL 연장됩니다.
-
-    Args:
-        post_id: 게시글 ID
-        redis_client: Redis 클라이언트
-
-    Returns:
-        PostRecommendResponse: 추천 결과
-
-    Raises:
-        HTTPException: 게시글을 찾을 수 없는 경우 (404)
+    공감. 익명 ID당 한 번만 반영되고, 공감마다 밝기 점수가 올라 수명이 늘어납니다.
+    점수가 기준에 닿으면 영원히 남는 별이 됩니다.
     """
+    await _reaction_limit(redis_client, anon_id)
     try:
         redis_service = RedisService(redis_client)
+        result = await redis_service.recommend_post(post_id, anon_id)
 
-        # 추천 처리 (게시글 존재 확인 포함, 조회수는 올리지 않음)
-        result = await redis_service.recommend_post(post_id)
-        if result is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="게시글을 찾을 수 없습니다.",
+        if result.code == rs.BLINDED:
+            return PostRecommendResponse(
+                success=False,
+                recommendations=result.count,
+                ttl_seconds=max(0, result.ttl),
+                score=result.score,
+                brightness=brightness(result.score, PostStatus.BLINDED.value),
+                message="블라인드된 게시글은 추천할 수 없습니다.",
             )
 
-        logger.info(f"게시글 추천됨: {post_id}, 추천수: {result['recommendations']}")
+        if result.code in (rs.OK, rs.DUPLICATE):
+            if result.promoted:
+                await _settle_promotion(redis_service, store, post_id)
+            duplicate = result.code == rs.DUPLICATE
+            message = None
+            if result.promoted:
+                message = "영원히 남는 별이 되었어요!"
+            elif duplicate:
+                message = "이미 공감한 별이에요."
+            status_value = (
+                PostStatus.PERMANENT.value if result.promoted else PostStatus.ACTIVE.value
+            )
+            return PostRecommendResponse(
+                success=not duplicate,
+                already_recommended=duplicate,
+                recommendations=result.count,
+                ttl_seconds=max(0, result.ttl),
+                score=result.score,
+                brightness=brightness(result.score, status_value),
+                is_permanent=result.promoted,
+                promoted=result.promoted,
+                message=message,
+            )
 
-        return PostRecommendResponse(**result)
+        # 영원히 남는 별 (옮기는 중이면 먼저 옮깁니다)
+        if result.code == rs.PENDING_PERMANENT:
+            await _settle_promotion(redis_service, store, post_id)
+        stored = await store.react(post_id, anon_id, "recommend", settings.report_blind_threshold)
+        if not stored.found:
+            raise _not_found()
+        if stored.status == PostStatus.BLINDED.value:
+            return PostRecommendResponse(
+                success=False,
+                recommendations=stored.recommendations,
+                ttl_seconds=0,
+                score=stored.score,
+                message="블라인드된 게시글은 추천할 수 없습니다.",
+            )
+        return PostRecommendResponse(
+            success=not stored.duplicate,
+            already_recommended=stored.duplicate,
+            recommendations=stored.recommendations,
+            ttl_seconds=0,
+            score=stored.score,
+            brightness=1.0,
+            is_permanent=True,
+            message="이미 공감한 별이에요." if stored.duplicate else None,
+        )
 
     except HTTPException:
         raise
-    except Exception as e:
+    except Exception:
         logger.exception(f"게시글 추천 실패: {post_id}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="게시글 추천에 실패했습니다.",
-        )
+        raise _server_error("게시글 추천에 실패했습니다.")
+
+
+def _report_message(newly_blinded: bool, duplicate: bool) -> str:
+    if duplicate:
+        return "이미 신고한 별이에요."
+    if newly_blinded:
+        return f"{settings.report_blind_threshold}번째 신고로 게시글이 블라인드되었습니다."
+    return "게시글이 신고되었습니다."
 
 
 @router.post("/{post_id}/report", response_model=PostReportResponse)
 async def report_post(
     post_id: str,
+    anon_id: str = Depends(require_anon),
     redis_client: redis.Redis = Depends(get_redis),
+    store: StarStore = Depends(get_star_store),
 ):
-    """
-    게시글 신고
-
-    게시글을 신고합니다. 50번째 신고로 게시글이 블라인드됩니다.
-
-    Args:
-        post_id: 게시글 ID
-        redis_client: Redis 클라이언트
-
-    Returns:
-        PostReportResponse: 신고 결과
-
-    Raises:
-        HTTPException: 게시글을 찾을 수 없는 경우 (404)
-    """
+    """신고. 익명 ID당 한 번만 셉니다. 기준 수에 닿으면 블라인드됩니다."""
+    await _reaction_limit(redis_client, anon_id)
     try:
         redis_service = RedisService(redis_client)
+        outcome = await redis_service.report_post(post_id, anon_id)
 
-        # 신고 처리 (게시글 존재 확인 포함, 조회수는 올리지 않음)
-        result = await redis_service.report_post(post_id)
-        if result is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="게시글을 찾을 수 없습니다.",
+        if outcome.code in (rs.OK, rs.DUPLICATE):
+            duplicate = outcome.code == rs.DUPLICATE
+            return PostReportResponse(
+                success=not duplicate,
+                already_reported=duplicate,
+                reports=outcome.reports,
+                message=_report_message(outcome.newly_blinded, duplicate),
             )
 
-        logger.warning(f"게시글 신고됨: {post_id}, 신고수: {result['reports']}")
-
-        return PostReportResponse(**result)
+        if outcome.code == rs.PENDING_PERMANENT:
+            await _settle_promotion(redis_service, store, post_id)
+        stored = await store.react(post_id, anon_id, "report", settings.report_blind_threshold)
+        if not stored.found:
+            raise _not_found()
+        if stored.newly_blinded:
+            logger.warning(f"영원히 남는 별 블라인드됨: {post_id}")
+        return PostReportResponse(
+            success=not stored.duplicate,
+            already_reported=stored.duplicate,
+            reports=stored.reports,
+            message=_report_message(stored.newly_blinded, stored.duplicate),
+        )
 
     except HTTPException:
         raise
-    except Exception as e:
+    except Exception:
         logger.exception(f"게시글 신고 실패: {post_id}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="게시글 신고에 실패했습니다.",
-        )
+        raise _server_error("게시글 신고에 실패했습니다.")
 
 
 @router.get("/ranking/{rank_type}", response_model=list[PostResponse])
 async def get_ranking(
     rank_type: Literal["views", "recs"] = "views",
-    limit: int = 10,
+    limit: int = Query(10, ge=1),
     redis_client: redis.Redis = Depends(get_redis),
 ):
-    """
-    게시글 랭킹 조회
-
-    조회수 또는 추천수 상위 게시글 랭킹을 조회합니다.
-
-    Args:
-        rank_type: 랭킹 타입 ("views" 또는 "recs")
-        limit: 가져올 개수 (기본값: 10, 최대: 50)
-        redis_client: Redis 클라이언트
-
-    Returns:
-        list[PostResponse]: 랭킹 게시글 리스트
-    """
+    """살아 있는 별의 조회수·공감수 랭킹"""
     try:
         limit = min(limit, 50)  # 최대 50개 제한
-        redis_service = RedisService(redis_client)
-        ranking = await redis_service.get_ranking(rank_type, limit)
+        ranking = await RedisService(redis_client).get_ranking(rank_type, limit)
+        return [PostResponse(**item["post"]) for item in ranking]
 
-        # PostResponse 리스트로 변환
-        posts = [PostResponse(**item["post"]) for item in ranking]
-
-        return posts
-
-    except Exception as e:
+    except Exception:
         logger.exception(f"랭킹 조회 실패: {rank_type}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="랭킹 조회에 실패했습니다.",
-        )
+        raise _server_error("랭킹 조회에 실패했습니다.")

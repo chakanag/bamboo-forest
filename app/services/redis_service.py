@@ -1,17 +1,26 @@
 """
 Redis 비즈니스 로직 서비스
 
-게시글의 TTL 관리, 카운터 증가, 마이그레이션 등 Redis 관련 모든 작업을 담당합니다.
-Lua 스크립트를 사용하여 원자적 연산을 보장합니다.
+살아 있는 별(수명이 있는 별)의 TTL, 밝기 점수, 1인 1회 반응, 영구 승격 대기열을
+담당합니다. Lua 스크립트로 원자적 연산을 보장합니다.
 
-모든 쓰기 스크립트는 게시글 키가 존재할 때만 동작합니다. 만료된 게시글에
+모든 쓰기 스크립트는 별 키가 존재할 때만 동작합니다. 만료된 별에
 HINCRBY/HSET을 하면 TTL 없는 '유령 키'가 생기기 때문입니다.
+
+수명 규칙:
+- 별은 post_default_ttl초 동안 삽니다.
+- 1인 1회 조회는 star_view_points점, 1인 1회 공감은 star_recommend_points점입니다.
+- 점수 1점마다 남은 수명이 star_seconds_per_point초 늘어납니다(상한 star_max_ttl).
+- 점수가 star_permanent_score에 닿으면 상태가 permanent가 되고 TTL이 풀리며
+  승격 대기열(posts:promote)에 들어갑니다. lifecycle.migrate_promoted가
+  영구 저장소로 옮긴 뒤 Redis에서 지웁니다.
 """
 
 import json
 import uuid
-from datetime import datetime, timezone
-from typing import Optional, Literal
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Literal, Optional
 
 import redis.asyncio as redis
 
@@ -22,47 +31,96 @@ from loguru import logger
 settings = get_settings()
 
 # Redis 키 구조
-# post:{id} - HASH: 게시글 데이터 (TTL 포함)
-# posts:active - ZSET: 활성 게시글 인덱스 (score=created_at)
-# posts:expiring - ZSET: 만료 예정 게시글 (score=expire_at)
-# posts:rank:views - ZSET: 뷰수 랭킹
-# posts:rank:recs - ZSET: 추천수 랭킹
+# post:{id}        - HASH: 별 데이터 (TTL 포함)
+# post:{id}:acts   - HASH: 1인 1회 반응 기록 (v:/r:/x: + 익명 ID), 별과 같은 TTL
+# posts:active     - ZSET: 활성 별 인덱스 (score=created_at)
+# posts:expiring   - ZSET: 만료 예정 별 (score=expire_at)
+# posts:promote    - ZSET: 영구 저장소로 옮길 별 (score=승격 시각)
+# posts:rank:views - ZSET: 조회수 랭킹
+# posts:rank:recs  - ZSET: 공감수 랭킹
 ACTIVE_KEY = "posts:active"
 EXPIRING_KEY = "posts:expiring"
+PROMOTE_KEY = "posts:promote"
 RANK_VIEWS_KEY = "posts:rank:views"
 RANK_RECS_KEY = "posts:rank:recs"
+
+ACT_PREFIX = {"view": "v:", "recommend": "r:", "report": "x:"}
+ACT_KIND = {prefix: kind for kind, prefix in ACT_PREFIX.items()}
+
+# 스크립트 결과 코드
+NOT_FOUND = 0  # 별 없음 (만료됐거나 이미 영구 저장소로 옮겨짐)
+OK = 1  # 반영됨
+DUPLICATE = 2  # 같은 익명 ID가 이미 한 반응
+PENDING_PERMANENT = 3  # 영구 승격 후 저장소로 옮기는 중
+BLINDED = -1  # 블라인드된 별
 
 
 def _post_key(post_id: str) -> str:
     return f"post:{post_id}"
 
 
+def _acts_key(post_id: str) -> str:
+    return f"post:{post_id}:acts"
+
+
 def _now_ts() -> float:
     return datetime.now(timezone.utc).timestamp()
+
+
+def brightness(score: int, status: str) -> float:
+    """밝기 0~1: 영구 별은 1, 나머지는 영구 기준 점수 대비 비율"""
+    if status == PostStatus.PERMANENT.value:
+        return 1.0
+    threshold = max(1, settings.star_permanent_score)
+    return round(min(1.0, max(0, score) / threshold), 3)
+
+
+@dataclass
+class Engagement:
+    """조회·공감 스크립트 결과"""
+
+    code: int
+    count: int  # 조회수 또는 공감수
+    ttl: int
+    score: int
+    promoted: bool = False
+
+
+@dataclass
+class ReportOutcome:
+    code: int
+    reports: int
+    newly_blinded: bool = False
 
 
 class RedisService:
     """
     Redis 비즈니스 로직 서비스
 
-    모든 게시글 관련 Redis 연산을 캡슐화합니다.
+    모든 별 관련 Redis 연산을 캡슐화합니다.
     """
 
     def __init__(self, redis_client: redis.Redis):
         self.redis = redis_client
 
-    async def create_post(self, content: str, tags: list[str]) -> dict:
+    async def create_post(
+        self,
+        content: str,
+        tags: list[str],
+        author_id: Optional[str] = None,
+        content_type: str = "text",
+    ) -> dict:
         """
-        새로운 게시글 생성
-
-        Redis에 게시글을 저장하고 TTL을 설정합니다.
+        새로운 별 생성
 
         Args:
-            content: 게시글 내용
+            content: 별 내용
             tags: AI 태그 목록
+            author_id: 작성한 익명 ID (응답에는 싣지 않음)
+            content_type: 콘텐츠 종류 (지금은 text만)
 
         Returns:
-            dict: 생성된 게시글 데이터
+            dict: 생성된 별 데이터 (응답용)
         """
         post_id = f"post_{uuid.uuid4().hex[:12]}"
         now = datetime.now(timezone.utc)
@@ -70,17 +128,20 @@ class RedisService:
 
         post_data = {
             "id": post_id,
+            "content_type": content_type,
             "content": content,
             "created_at": now.isoformat(),
             "created_at_ts": str(now_ts),
             "tags": json.dumps(tags, ensure_ascii=False),
+            "author_id": author_id or "",
             "views": "0",
             "recommendations": "0",
             "reports": "0",
+            "score": "0",
             "status": PostStatus.ACTIVE.value,
         }
 
-        # 게시글 저장 + 모든 인덱스를 하나의 트랜잭션으로 처리
+        # 별 저장 + 모든 인덱스를 하나의 트랜잭션으로 처리
         pipe = self.redis.pipeline(transaction=True)
         pipe.hset(_post_key(post_id), mapping=post_data)
         pipe.expire(_post_key(post_id), settings.post_default_ttl)
@@ -90,14 +151,9 @@ class RedisService:
         pipe.zadd(RANK_RECS_KEY, {post_id: 0})
         await pipe.execute()
 
-        logger.info(f"게시글 생성됨: {post_id}")
+        logger.info(f"별 생성됨: {post_id}")
 
-        return {
-            **post_data,
-            "id": post_id,
-            "tags": tags,
-            "ttl_seconds": settings.post_default_ttl,
-        }
+        return self._to_post(post_id, post_data, settings.post_default_ttl)
 
     @staticmethod
     def _to_post(post_id: str, post_data: dict, ttl: int) -> dict:
@@ -110,246 +166,222 @@ class RedisService:
             tags = []
 
         status = post_data.get("status", PostStatus.ACTIVE.value)
-        # 블라인드된 글은 본문과 태그를 응답에 싣지 않습니다.
+        # 블라인드된 별은 본문과 태그를 응답에 싣지 않습니다.
         if status == PostStatus.BLINDED.value:
             content = ""
             tags = []
         else:
             content = post_data.get("content")
 
+        score = int(post_data.get("score", 0))
+        if status == PostStatus.PERMANENT.value or ttl < 0:
+            ttl_seconds = 0
+            expires_at = None
+        else:
+            ttl_seconds = max(0, ttl)
+            expires_at = (
+                datetime.now(timezone.utc) + timedelta(seconds=ttl_seconds)
+            ).isoformat()
+
         return {
             "id": post_id,
+            "content_type": post_data.get("content_type") or "text",
             "content": content,
             "created_at": post_data.get("created_at"),
-            "ttl_seconds": max(0, ttl),
+            "ttl_seconds": ttl_seconds,
+            "expires_at": expires_at,
             "tags": [str(t) for t in tags],
             "views": int(post_data.get("views", 0)),
             "recommendations": int(post_data.get("recommendations", 0)),
             "reports": int(post_data.get("reports", 0)),
+            "score": score,
+            "brightness": brightness(score, status),
             "status": status,
         }
 
     async def get_post(self, post_id: str) -> Optional[dict]:
+        """별 조회 (읽기 전용, 조회수 증가 없음)"""
+        posts = await self.get_posts([post_id])
+        return posts[0] if posts else None
+
+    async def get_posts(self, post_ids: list[str]) -> list[dict]:
         """
-        게시글 조회 (읽기 전용, 조회수 증가 없음)
-
-        목록, 랭킹, 존재 확인 등에서 사용합니다.
-        상세 보기로 조회수를 올리려면 view_post()를 사용하세요.
-
-        Args:
-            post_id: 게시글 ID
-
-        Returns:
-            Optional[dict]: 게시글 데이터 (없으면 None)
+        여러 별을 한 번의 왕복으로 조회합니다 (목록·랭킹의 N+1 방지).
+        만료된 별은 빠지고, 순서는 post_ids를 따릅니다.
         """
-        key = _post_key(post_id)
+        if not post_ids:
+            return []
         pipe = self.redis.pipeline(transaction=False)
-        pipe.hgetall(key)
-        pipe.ttl(key)
-        post_data, ttl = await pipe.execute()
-
-        if not post_data:
-            return None
-
-        return self._to_post(post_id, post_data, ttl)
-
-    # Lua 스크립트: 조회수 원자적 증가 (게시글이 있을 때만)
-    VIEW_SCRIPT = """
-    if redis.call('EXISTS', KEYS[1]) == 0 then
-        return -1
-    end
-    local views = redis.call('HINCRBY', KEYS[1], 'views', 1)
-    redis.call('ZADD', KEYS[2], views, ARGV[1])
-    return views
-    """
-
-    async def view_post(self, post_id: str) -> Optional[dict]:
-        """
-        게시글 상세 보기 (조회수 1 증가)
-
-        Args:
-            post_id: 게시글 ID
-
-        Returns:
-            Optional[dict]: 증가된 조회수가 반영된 게시글 데이터 (없으면 None)
-        """
-        views = await self.redis.eval(
-            self.VIEW_SCRIPT, 2, _post_key(post_id), RANK_VIEWS_KEY, post_id
-        )
-        if int(views) < 0:
-            return None
-
-        return await self.get_post(post_id)
-
-    async def get_active_posts(self, page: int = 1, per_page: int = 20) -> dict:
-        """
-        활성 게시글 목록 조회 (조회수 증가 없음)
-
-        Args:
-            page: 페이지 번호
-            per_page: 페이지당 게시글 수
-
-        Returns:
-            dict: 게시글 목록 및 메타데이터
-        """
-        offset = (page - 1) * per_page
-
-        # ZSET에서 최근 게시글 ID 목록 가져오기
-        post_ids = await self.redis.zrevrange(ACTIVE_KEY, offset, offset + per_page - 1)
+        for post_id in post_ids:
+            pipe.hgetall(_post_key(post_id))
+            pipe.ttl(_post_key(post_id))
+        results = await pipe.execute()
 
         posts = []
-        for post_id in post_ids:
-            post = await self.get_post(post_id)
-            if post and post["status"] == PostStatus.ACTIVE.value:
-                posts.append(post)
+        for i, post_id in enumerate(post_ids):
+            data, ttl = results[2 * i], results[2 * i + 1]
+            if data:
+                posts.append(self._to_post(post_id, data, ttl))
+        return posts
 
+    # Lua 스크립트: 1인 1회 조회·공감 + 점수·수명 + 영구 승격
+    # KEYS: 1 별, 2 반응 기록, 3 랭킹, 4 만료 인덱스, 5 승격 대기열
+    # ARGV: 1 반응 필드(v:/r: + 익명 ID), 2 카운터 필드, 3 점수, 4 점당 초,
+    #       5 최대 남은 수명, 6 영구 기준 점수, 7 현재 시각, 8 별 ID
+    # 반환: {code, count, ttl, score, promoted}
+    ENGAGE_SCRIPT = """
+    local key = KEYS[1]
+    if redis.call('EXISTS', key) == 0 then
+        return {0, 0, 0, 0, 0}
+    end
+
+    local status = redis.call('HGET', key, 'status')
+    local ttl = redis.call('TTL', key)
+    local count = tonumber(redis.call('HGET', key, ARGV[2]) or '0')
+    local score = tonumber(redis.call('HGET', key, 'score') or '0')
+
+    if status == 'permanent' then
+        return {3, count, ttl, score, 0}
+    end
+    if status == 'blinded' then
+        return {-1, count, ttl, score, 0}
+    end
+    if redis.call('HSETNX', KEYS[2], ARGV[1], ARGV[7]) == 0 then
+        return {2, count, ttl, score, 0}
+    end
+
+    count = redis.call('HINCRBY', key, ARGV[2], 1)
+    redis.call('ZINCRBY', KEYS[3], 1, ARGV[8])
+    score = redis.call('HINCRBY', key, 'score', tonumber(ARGV[3]))
+    local now = tonumber(ARGV[7])
+
+    if score >= tonumber(ARGV[6]) then
+        -- 영원히 남는 별: TTL을 풀고 저장소로 옮길 대기열에 넣습니다.
+        redis.call('HSET', key, 'status', 'permanent')
+        redis.call('PERSIST', key)
+        redis.call('PERSIST', KEYS[2])
+        redis.call('ZREM', KEYS[4], ARGV[8])
+        redis.call('ZADD', KEYS[5], now, ARGV[8])
+        return {1, count, -1, score, 1}
+    end
+
+    local new_ttl = math.min(ttl + tonumber(ARGV[3]) * tonumber(ARGV[4]), tonumber(ARGV[5]))
+    if new_ttl > ttl then
+        redis.call('EXPIRE', key, new_ttl)
+        ttl = new_ttl
+        -- 만료 인덱스도 같이 미뤄야 정리 작업이 연장된 별을 지우지 않음
+        redis.call('ZADD', KEYS[4], now + ttl, ARGV[8])
+    end
+    -- 반응 기록은 별과 함께 사라집니다.
+    redis.call('EXPIRE', KEYS[2], ttl)
+    return {1, count, ttl, score, 0}
+    """
+
+    async def _engage(
+        self, post_id: str, anon_id: str, kind: Literal["view", "recommend"]
+    ) -> Engagement:
+        if kind == "view":
+            counter, rank_key, points = "views", RANK_VIEWS_KEY, settings.star_view_points
+        else:
+            counter, rank_key, points = (
+                "recommendations",
+                RANK_RECS_KEY,
+                settings.star_recommend_points,
+            )
+        code, count, ttl, score, promoted = await self.redis.eval(
+            self.ENGAGE_SCRIPT,
+            5,
+            _post_key(post_id),
+            _acts_key(post_id),
+            rank_key,
+            EXPIRING_KEY,
+            PROMOTE_KEY,
+            ACT_PREFIX[kind] + anon_id,
+            counter,
+            points,
+            settings.star_seconds_per_point,
+            settings.star_max_ttl,
+            settings.star_permanent_score,
+            _now_ts(),
+            post_id,
+        )
+        result = Engagement(int(code), int(count), int(ttl), int(score), bool(int(promoted)))
+        if result.promoted:
+            logger.info(f"영원히 남는 별로 승격: {post_id}, 점수: {result.score}")
+        return result
+
+    async def view_post(self, post_id: str, anon_id: str) -> Engagement:
+        """상세 보기: 익명 ID당 한 번만 조회수와 점수를 올립니다."""
+        return await self._engage(post_id, anon_id, "view")
+
+    async def recommend_post(self, post_id: str, anon_id: str) -> Engagement:
+        """공감: 익명 ID당 한 번만 공감수와 점수를 올립니다."""
+        return await self._engage(post_id, anon_id, "recommend")
+
+    async def get_active_posts(self, page: int = 1, per_page: int = 20) -> dict:
+        """활성 별 목록 조회 (조회수 증가 없음)"""
+        offset = (page - 1) * per_page
+        post_ids = await self.redis.zrevrange(ACTIVE_KEY, offset, offset + per_page - 1)
+
+        posts = [
+            post
+            for post in await self.get_posts(post_ids)
+            if post["status"] == PostStatus.ACTIVE.value
+        ]
         total = await self.redis.zcard(ACTIVE_KEY)
 
         return {"posts": posts, "total": total, "page": page, "per_page": per_page}
 
-    # Lua 스크립트: 추천 원자적 처리
-    # 반환: {code, recommendations, ttl, extended}
-    #   code 0 = 게시글 없음, -1 = 블라인드, 1 = 성공
-    RECOMMEND_SCRIPT = """
-    local key = KEYS[1]
-    local threshold = tonumber(ARGV[1])
-    local extension_ttl = tonumber(ARGV[2])
-    local now = tonumber(ARGV[3])
-    local post_id = ARGV[4]
-
-    if redis.call('EXISTS', key) == 0 then
-        return {0, 0, 0, 0}
-    end
-
-    local current_ttl = redis.call('TTL', key)
-
-    -- 블라인드된 게시글은 추천 불가
-    local status = redis.call('HGET', key, 'status')
-    if status == 'blinded' then
-        local recs = tonumber(redis.call('HGET', key, 'recommendations') or '0')
-        return {-1, recs, current_ttl, 0}
-    end
-
-    local recs = redis.call('HINCRBY', key, 'recommendations', 1)
-    redis.call('ZINCRBY', KEYS[2], 1, post_id)
-
-    -- threshold번째 추천마다 TTL 연장
-    local extended = 0
-    if recs % threshold == 0 and current_ttl > 0 then
-        current_ttl = current_ttl + extension_ttl
-        redis.call('EXPIRE', key, current_ttl)
-        -- 만료 인덱스도 같이 미뤄야 정리 작업이 연장된 글을 지우지 않음
-        redis.call('ZADD', KEYS[3], now + current_ttl, post_id)
-        extended = 1
-    end
-
-    return {1, recs, current_ttl, extended}
-    """
-
-    async def recommend_post(self, post_id: str) -> Optional[dict]:
-        """
-        게시글 추천
-
-        Lua 스크립트로 원자적으로 추천수 증가 및 TTL 연장을 처리합니다.
-
-        Args:
-            post_id: 게시글 ID
-
-        Returns:
-            Optional[dict]: 추천 결과 (게시글이 없으면 None)
-        """
-        code, recs, ttl, extended = await self.redis.eval(
-            self.RECOMMEND_SCRIPT,
-            3,
-            _post_key(post_id),
-            RANK_RECS_KEY,
-            EXPIRING_KEY,
-            settings.recommendation_extension_threshold,
-            settings.recommendation_extension_ttl,
-            _now_ts(),
-            post_id,
-        )
-        code, recs, ttl, extended = int(code), int(recs), int(ttl), bool(int(extended))
-
-        if code == 0:
-            return None
-
-        if code == -1:
-            return {
-                "success": False,
-                "recommendations": recs,
-                "ttl_seconds": max(0, ttl),
-                "message": "블라인드된 게시글은 추천할 수 없습니다.",
-            }
-
-        message = None
-        if extended:
-            message = (
-                f"{recs}번째 추천! "
-                f"{settings.recommendation_extension_ttl // 60}분 연장되었습니다."
-            )
-
-        return {
-            "success": True,
-            "recommendations": recs,
-            "ttl_seconds": max(0, ttl),
-            "message": message,
-        }
-
-    # Lua 스크립트: 신고 원자적 처리
-    # 반환: {code, reports, newly_blinded}  (code 0 = 게시글 없음)
+    # Lua 스크립트: 1인 1회 신고
+    # KEYS: 1 별, 2 반응 기록 / ARGV: 1 반응 필드, 2 블라인드 기준, 3 현재 시각
+    # 반환: {code, reports, newly_blinded}
     REPORT_SCRIPT = """
     local key = KEYS[1]
-    local blind_threshold = tonumber(ARGV[1])
-
     if redis.call('EXISTS', key) == 0 then
         return {0, 0, 0}
     end
 
-    local reports = redis.call('HINCRBY', key, 'reports', 1)
-
-    if reports >= blind_threshold then
-        redis.call('HSET', key, 'status', 'blinded')
+    local status = redis.call('HGET', key, 'status')
+    local reports = tonumber(redis.call('HGET', key, 'reports') or '0')
+    if status == 'permanent' then
+        return {3, reports, 0}
+    end
+    if redis.call('HSETNX', KEYS[2], ARGV[1], ARGV[3]) == 0 then
+        return {2, reports, 0}
+    end
+    local ttl = redis.call('TTL', key)
+    if ttl > 0 then
+        redis.call('EXPIRE', KEYS[2], ttl)
     end
 
-    if reports == blind_threshold then
+    local threshold = tonumber(ARGV[2])
+    reports = redis.call('HINCRBY', key, 'reports', 1)
+    if reports >= threshold then
+        redis.call('HSET', key, 'status', 'blinded')
+    end
+    if reports == threshold then
         return {1, reports, 1}
     end
     return {1, reports, 0}
     """
 
-    async def report_post(self, post_id: str) -> Optional[dict]:
-        """
-        게시글 신고
-
-        Lua 스크립트로 원자적으로 신고수 증가 및 블라인드 처리를 수행합니다.
-
-        Args:
-            post_id: 게시글 ID
-
-        Returns:
-            Optional[dict]: 신고 결과 (게시글이 없으면 None)
-        """
+    async def report_post(self, post_id: str, anon_id: str) -> ReportOutcome:
+        """신고: 익명 ID당 한 번만 셉니다. 기준에 닿으면 블라인드합니다."""
         code, reports, newly_blinded = await self.redis.eval(
             self.REPORT_SCRIPT,
-            1,
+            2,
             _post_key(post_id),
+            _acts_key(post_id),
+            ACT_PREFIX["report"] + anon_id,
             settings.report_blind_threshold,
+            _now_ts(),
         )
-        code, reports, newly_blinded = int(code), int(reports), bool(int(newly_blinded))
+        outcome = ReportOutcome(int(code), int(reports), bool(int(newly_blinded)))
+        if outcome.newly_blinded:
+            logger.warning(f"별 블라인드됨: {post_id}, 신고수: {outcome.reports}")
+        return outcome
 
-        if code == 0:
-            return None
-
-        if newly_blinded:
-            message = f"{settings.report_blind_threshold}번째 신고로 게시글이 블라인드되었습니다."
-            logger.warning(f"게시글 블라인드됨: {post_id}, 신고수: {reports}")
-        else:
-            message = "게시글이 신고되었습니다."
-
-        return {"success": True, "reports": reports, "message": message}
-
-    # Lua 스크립트: 태그 저장 (게시글이 있을 때만)
+    # Lua 스크립트: 태그 저장 (별이 있을 때만)
     SET_TAGS_SCRIPT = """
     if redis.call('EXISTS', KEYS[1]) == 0 then
         return 0
@@ -359,14 +391,7 @@ class RedisService:
     """
 
     async def update_tags(self, post_id: str, tags: list[str]) -> bool:
-        """
-        AI 태그 저장
-
-        게시글이 이미 만료됐으면 저장하지 않습니다 (유령 키 방지).
-
-        Returns:
-            bool: 저장 여부
-        """
+        """AI 태그 저장. 별이 이미 만료됐으면 저장하지 않습니다 (유령 키 방지)."""
         saved = await self.redis.eval(
             self.SET_TAGS_SCRIPT,
             1,
@@ -375,12 +400,65 @@ class RedisService:
         )
         return bool(int(saved))
 
+    async def pending_promotions(self, limit: int = 100) -> list[str]:
+        """영구 저장소로 옮길 별 ID 목록"""
+        return await self.redis.zrange(PROMOTE_KEY, 0, limit - 1)
+
+    async def load_for_promotion(
+        self, post_id: str
+    ) -> tuple[Optional[dict], list[tuple[str, str]]]:
+        """승격된 별의 원본 데이터와 반응 기록(익명 ID, 종류)을 읽습니다."""
+        pipe = self.redis.pipeline(transaction=True)
+        pipe.hgetall(_post_key(post_id))
+        pipe.hgetall(_acts_key(post_id))
+        pipe.zscore(PROMOTE_KEY, post_id)
+        data, acts, promoted_ts = await pipe.execute()
+        if not data or data.get("status") != PostStatus.PERMANENT.value:
+            return None, []
+
+        try:
+            tags = json.loads(data.get("tags") or "[]")
+        except (TypeError, ValueError):
+            tags = []
+
+        star = {
+            "id": post_id,
+            "content_type": data.get("content_type") or "text",
+            "content": data.get("content", ""),
+            "tags": tags if isinstance(tags, list) else [],
+            "author_id": data.get("author_id") or None,
+            "created_at": data.get("created_at"),
+            "promoted_at": datetime.fromtimestamp(
+                promoted_ts or _now_ts(), timezone.utc
+            ).isoformat(),
+            "views": int(data.get("views", 0)),
+            "recommendations": int(data.get("recommendations", 0)),
+            "reports": int(data.get("reports", 0)),
+            "score": int(data.get("score", 0)),
+            "status": PostStatus.PERMANENT.value,
+        }
+        reactions = []
+        for field in acts:
+            prefix, _, anon_id = field.partition(":")
+            kind = ACT_KIND.get(prefix + ":")
+            if kind and anon_id:
+                reactions.append((anon_id, kind))
+        return star, reactions
+
+    async def drop_promoted(self, post_id: str) -> None:
+        """영구 저장소에 옮긴 별을 Redis에서 지웁니다."""
+        pipe = self.redis.pipeline(transaction=True)
+        pipe.delete(_post_key(post_id), _acts_key(post_id))
+        for key in (ACTIVE_KEY, EXPIRING_KEY, PROMOTE_KEY, RANK_VIEWS_KEY, RANK_RECS_KEY):
+            pipe.zrem(key, post_id)
+        await pipe.execute()
+
     async def cleanup_expired_indexes(self):
         """
-        만료된 게시글 인덱스 정리
+        만료된 별 인덱스 정리
 
-        posts:expiring에서 만료 시각이 지난 게시글을 찾아,
-        - 게시글이 이미 사라졌으면 모든 인덱스에서 제거하고
+        posts:expiring에서 만료 시각이 지난 별을 찾아,
+        - 별이 이미 사라졌으면 모든 인덱스에서 제거하고
         - 아직 살아 있으면(연장 등) 실제 TTL로 만료 시각을 다시 맞춥니다.
         주기적으로 실행되어야 합니다.
         """
@@ -400,7 +478,7 @@ class RedisService:
         pipe = self.redis.pipeline(transaction=True)
         for post_id, ttl in zip(candidate_ids, ttls):
             if ttl > 0:
-                # 아직 살아 있는 글: 만료 인덱스만 실제 값으로 보정
+                # 아직 살아 있는 별: 만료 인덱스만 실제 값으로 보정
                 pipe.zadd(EXPIRING_KEY, {post_id: now + ttl})
             elif ttl == -2:
                 # 키가 없음: 진짜 만료
@@ -410,8 +488,9 @@ class RedisService:
                 pipe.zrem(RANK_RECS_KEY, post_id)
                 removed += 1
             else:
-                # TTL 없는 키 (-1): 정상 흐름에서는 생기지 않음
-                logger.warning(f"TTL 없는 게시글 키 발견: {post_id}")
+                # TTL 없는 키 (-1): 영구 승격된 별은 승격 대기열이 처리합니다.
+                pipe.zrem(EXPIRING_KEY, post_id)
+                logger.warning(f"TTL 없는 별 키 발견: {post_id}")
         await pipe.execute()
 
         if removed:
@@ -420,16 +499,7 @@ class RedisService:
     async def get_ranking(
         self, rank_type: Literal["views", "recs"], limit: int = 10
     ) -> list[dict]:
-        """
-        랭킹 조회 (조회수 증가 없음, 블라인드·만료 글 제외)
-
-        Args:
-            rank_type: 랭킹 타입 ("views" 또는 "recs")
-            limit: 가져올 개수
-
-        Returns:
-            list[dict]: 랭킹 리스트
-        """
+        """랭킹 조회 (조회수 증가 없음, 활성 별만)"""
         rank_key = f"posts:rank:{rank_type}"
         ranking: list[dict] = []
         start = 0
@@ -441,10 +511,10 @@ class RedisService:
             )
             if not entries:
                 break
-            for post_id, score in entries:
-                post = await self.get_post(post_id)
-                if post and post["status"] != PostStatus.BLINDED.value:
-                    ranking.append({"post": post, "score": int(score)})
+            scores = dict(entries)
+            for post in await self.get_posts([post_id for post_id, _ in entries]):
+                if post["status"] == PostStatus.ACTIVE.value:
+                    ranking.append({"post": post, "score": int(scores[post["id"]])})
                     if len(ranking) >= limit:
                         break
             start += batch

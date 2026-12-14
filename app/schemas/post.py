@@ -5,7 +5,7 @@ API 요청/응답의 데이터 구조와 유효성 검증을 정의합니다.
 """
 
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 from enum import Enum
 
 from pydantic import BaseModel, Field, field_validator
@@ -14,10 +14,10 @@ from pydantic import BaseModel, Field, field_validator
 class PostStatus(str, Enum):
     """게시글 상태"""
 
-    ACTIVE = "active"
-    BLINDED = "blinded"
+    ACTIVE = "active"  # 살아 있는 별 (수명 있음)
+    BLINDED = "blinded"  # 신고로 가려진 별
     EXPIRED = "expired"
-    HALL_OF_FAME = "hall_of_fame"
+    PERMANENT = "permanent"  # 영원히 남는 별 (별자리)
 
 
 class PostCreate(BaseModel):
@@ -32,6 +32,10 @@ class PostCreate(BaseModel):
         min_length=1,
         max_length=200,
         description="게시글 내용 (최대 200자)",
+    )
+    content_type: Literal["text"] = Field(
+        default="text",
+        description="별의 콘텐츠 종류. 지금은 text만 받고, 이미지는 나중에 추가합니다.",
     )
 
     @field_validator("content")
@@ -52,26 +56,38 @@ class PostResponse(BaseModel):
     """
 
     id: str = Field(..., description="게시글 고유 ID")
-    content: str = Field(..., description="게시글 내용")
+    content_type: Literal["text"] = Field(default="text", description="콘텐츠 종류")
+    content: str = Field(..., description="게시글 내용 (블라인드면 빈 문자열)")
     created_at: datetime = Field(..., description="생성 시각")
-    ttl_seconds: int = Field(..., description="남은 TTL (초), 0이면 만료 또는 영구 저장", ge=0)
+    ttl_seconds: int = Field(..., description="남은 수명 (초), 0이면 만료 또는 영원히 남는 별", ge=0)
+    expires_at: Optional[datetime] = Field(
+        None, description="사라질 예정 시각 (서버 계산). 영원히 남는 별은 null"
+    )
     tags: list[str] = Field(default_factory=list, description="AI가 생성한 태그 목록")
     views: int = Field(default=0, description="조회수", ge=0)
     recommendations: int = Field(default=0, description="추천수", ge=0)
     reports: int = Field(default=0, description="신고수", ge=0)
+    score: int = Field(default=0, description="밝기 점수 (1인 1회 조회·공감으로 오름)", ge=0)
+    brightness: float = Field(
+        default=0.0, description="밝기 0~1 (영구 기준 점수 대비, 영원히 남는 별은 1)", ge=0, le=1
+    )
     status: PostStatus = Field(default=PostStatus.ACTIVE, description="게시글 상태")
 
     class Config:
         json_schema_extra = {
             "example": {
                 "id": "post_123456",
+                "content_type": "text",
                 "content": "오늘 날씨가 정말 좋네요! ☀️",
                 "created_at": "2026-01-13T23:30:00Z",
                 "ttl_seconds": 480,
+                "expires_at": "2026-01-13T23:38:00Z",
                 "tags": ["일상", "감성"],
                 "views": 42,
                 "recommendations": 5,
                 "reports": 0,
+                "score": 67,
+                "brightness": 0.67,
                 "status": "active",
             }
         }
@@ -93,18 +109,28 @@ class PostRecommendResponse(BaseModel):
     게시글 추천 응답 스키마
     """
 
-    success: bool = Field(..., description="추천 성공 여부")
-    recommendations: int = Field(..., description="업데이트된 추천수")
-    ttl_seconds: int = Field(..., description="업데이트된 TTL (초)")
-    message: Optional[str] = Field(None, description="추천 결과 메시지")
+    success: bool = Field(..., description="이번 공감이 반영됐는지")
+    already_recommended: bool = Field(False, description="이미 공감한 별인지")
+    recommendations: int = Field(..., description="업데이트된 공감수")
+    ttl_seconds: int = Field(..., description="남은 수명 (초), 영원히 남는 별은 0")
+    score: int = Field(0, description="밝기 점수")
+    brightness: float = Field(0.0, description="밝기 0~1")
+    is_permanent: bool = Field(False, description="영원히 남는 별인지")
+    promoted: bool = Field(False, description="이번 공감으로 영원히 남는 별이 됐는지")
+    message: Optional[str] = Field(None, description="결과 메시지")
 
     class Config:
         json_schema_extra = {
             "example": {
                 "success": True,
-                "recommendations": 101,
-                "ttl_seconds": 480,
-                "message": "100번째 추천! 5분 연장되었습니다.",
+                "already_recommended": False,
+                "recommendations": 12,
+                "ttl_seconds": 3900,
+                "score": 65,
+                "brightness": 0.65,
+                "is_permanent": False,
+                "promoted": False,
+                "message": None,
             }
         }
 
@@ -114,7 +140,8 @@ class PostReportResponse(BaseModel):
     게시글 신고 응답 스키마
     """
 
-    success: bool = Field(..., description="신고 성공 여부")
+    success: bool = Field(..., description="이번 신고가 반영됐는지")
+    already_reported: bool = Field(False, description="이미 신고한 별인지")
     reports: int = Field(..., description="업데이트된 신고수")
     message: Optional[str] = Field(None, description="신고 결과 메시지")
 
@@ -122,10 +149,23 @@ class PostReportResponse(BaseModel):
         json_schema_extra = {
             "example": {
                 "success": True,
+                "already_reported": False,
                 "reports": 1,
                 "message": "게시글이 신고되었습니다.",
             }
         }
+
+
+class AnonTokenResponse(BaseModel):
+    """
+    익명 토큰 발급 응답
+
+    클라이언트는 token을 기기에 저장해 두고 요청마다
+    `Authorization: Bearer <token>` 헤더로 보냅니다.
+    """
+
+    token: str = Field(..., description="익명 토큰")
+    token_type: Literal["bearer"] = "bearer"
 
 
 class ErrorResponse(BaseModel):

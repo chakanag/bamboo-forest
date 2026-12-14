@@ -12,8 +12,8 @@ from app.services.ai_service import AIService, parse_tags
 from app.services.redis_service import RedisService
 
 
-def _create(client, content="테스트 게시글"):
-    response = client.post("/api/v1/posts/", json={"content": content})
+def _create(client, auth, content="테스트 게시글"):
+    response = client.post("/api/v1/posts/", json={"content": content}, headers=auth)
     assert response.status_code == 201
     return response.json()["id"]
 
@@ -21,8 +21,8 @@ def _create(client, content="테스트 게시글"):
 class TestViewCounting:
     """버그: 목록·랭킹·추천·신고만 해도 조회수가 오르던 문제"""
 
-    def test_list_does_not_increase_views(self, client):
-        post_id = _create(client)
+    def test_list_does_not_increase_views(self, client, auth):
+        post_id = _create(client, auth)
 
         for _ in range(3):
             assert client.get("/api/v1/posts/").status_code == 200
@@ -31,28 +31,28 @@ class TestViewCounting:
         assert posts[0]["id"] == post_id
         assert posts[0]["views"] == 0
 
-    def test_ranking_does_not_increase_views(self, client):
-        post_id = _create(client)
+    def test_ranking_does_not_increase_views(self, client, auth):
+        post_id = _create(client, auth)
 
         client.get("/api/v1/posts/ranking/views")
         client.get("/api/v1/posts/ranking/recs")
 
         assert client.get("/api/v1/posts/").json()["posts"][0]["views"] == 0
-        assert client.get(f"/api/v1/posts/{post_id}").json()["views"] == 1
+        assert client.get(f"/api/v1/posts/{post_id}", headers=auth).json()["views"] == 1
 
-    def test_recommend_and_report_do_not_increase_views(self, client):
-        post_id = _create(client)
+    def test_recommend_and_report_do_not_increase_views(self, client, auth):
+        post_id = _create(client, auth)
 
-        client.post(f"/api/v1/posts/{post_id}/recommend")
-        client.post(f"/api/v1/posts/{post_id}/report")
+        client.post(f"/api/v1/posts/{post_id}/recommend", headers=auth)
+        client.post(f"/api/v1/posts/{post_id}/report", headers=auth)
 
         assert client.get("/api/v1/posts/").json()["posts"][0]["views"] == 0
 
-    def test_detail_view_returns_fresh_count_and_updates_ranking(self, client):
-        post_id = _create(client)
+    def test_detail_view_returns_fresh_count_and_updates_ranking(self, client, auth, new_user):
+        post_id = _create(client, auth)
 
         for expected in (1, 2, 3):
-            data = client.get(f"/api/v1/posts/{post_id}").json()
+            data = client.get(f"/api/v1/posts/{post_id}", headers=new_user()).json()
             assert data["views"] == expected  # 증가된 값이 바로 응답에 반영
 
         ranking = client.get("/api/v1/posts/ranking/views").json()
@@ -63,12 +63,12 @@ class TestViewCounting:
 class TestBlindedPost:
     """버그: 블라인드된 게시글을 추천하면 500 에러"""
 
-    def test_recommend_blinded_post_returns_failure_not_500(self, client):
-        post_id = _create(client)
+    def test_recommend_blinded_post_returns_failure_not_500(self, client, auth, new_user):
+        post_id = _create(client, auth)
         for _ in range(50):
-            client.post(f"/api/v1/posts/{post_id}/report")
+            client.post(f"/api/v1/posts/{post_id}/report", headers=new_user())
 
-        response = client.post(f"/api/v1/posts/{post_id}/recommend")
+        response = client.post(f"/api/v1/posts/{post_id}/recommend", headers=auth)
 
         assert response.status_code == 200
         data = response.json()
@@ -76,22 +76,24 @@ class TestBlindedPost:
         assert data["recommendations"] == 0
         assert data["ttl_seconds"] > 0
 
-    def test_blind_message_only_once(self, client):
-        post_id = _create(client)
+    def test_blind_message_only_once(self, client, auth, new_user):
+        post_id = _create(client, auth)
         messages = [
-            client.post(f"/api/v1/posts/{post_id}/report").json()["message"]
+            client.post(f"/api/v1/posts/{post_id}/report", headers=new_user()).json()[
+                "message"
+            ]
             for _ in range(52)
         ]
         assert sum("블라인드" in m for m in messages) == 1
         assert "블라인드" in messages[49]
 
-    def test_blinded_post_hidden_from_list_and_ranking(self, client):
-        blinded = _create(client, "신고될 글")
-        normal = _create(client, "멀쩡한 글")
+    def test_blinded_post_hidden_from_list_and_ranking(self, client, auth, new_user):
+        blinded = _create(client, auth, "신고될 글")
+        normal = _create(client, auth, "멀쩡한 글")
         for _ in range(50):
-            client.post(f"/api/v1/posts/{blinded}/report")
+            client.post(f"/api/v1/posts/{blinded}/report", headers=new_user())
         for _ in range(3):
-            client.post(f"/api/v1/posts/{blinded}/recommend")  # 실패해야 함
+            client.post(f"/api/v1/posts/{blinded}/recommend", headers=new_user())  # 실패해야 함
 
         listed = [p["id"] for p in client.get("/api/v1/posts/").json()["posts"]]
         ranked = [p["id"] for p in client.get("/api/v1/posts/ranking/recs").json()]
@@ -102,8 +104,8 @@ class TestBlindedPost:
 class TestAITags:
     """버그: AI 태그가 'tags_json' 필드에 파이썬 문자열로 저장돼 화면에 안 나오던 문제"""
 
-    def test_tags_visible_after_background_tagging(self, client, fake_openai):
-        post_id = _create(client)  # TestClient는 응답 후 백그라운드 작업을 바로 실행
+    def test_tags_visible_after_background_tagging(self, client, auth, fake_openai):
+        post_id = _create(client, auth)  # TestClient는 응답 후 백그라운드 작업을 바로 실행
 
         assert len(fake_openai.calls) == 1
         assert client.get(f"/api/v1/posts/{post_id}").json()["tags"] == ["일상", "감성"]
@@ -154,19 +156,20 @@ class TestGhostKeys:
         post = await service.create_post("내용", tags=[])
         await redis_client.delete(f"post:{post['id']}")
 
-        result = await getattr(service, action)(post["id"])
+        result = await getattr(service, action)(post["id"], "anon_test")
 
-        assert result is None
+        assert result.code == 0  # 별 없음
         assert await redis_client.exists(f"post:{post['id']}") == 0
 
-    def test_expired_post_returns_404(self, client, sync_redis):
-        post_id = _create(client)
+    def test_expired_post_returns_404(self, client, auth, sync_redis):
+        post_id = _create(client, auth)
         sync_redis.delete(f"post:{post_id}")  # 만료 상황 흉내
 
-        assert client.post(f"/api/v1/posts/{post_id}/recommend").status_code == 404
-        assert client.post(f"/api/v1/posts/{post_id}/report").status_code == 404
-        assert client.get(f"/api/v1/posts/{post_id}").status_code == 404
+        assert client.post(f"/api/v1/posts/{post_id}/recommend", headers=auth).status_code == 404
+        assert client.post(f"/api/v1/posts/{post_id}/report", headers=auth).status_code == 404
+        assert client.get(f"/api/v1/posts/{post_id}", headers=auth).status_code == 404
         assert sync_redis.exists(f"post:{post_id}") == 0
+        assert sync_redis.exists(f"post:{post_id}:acts") == 0
 
 
 class TestExtendedPostIndex:
@@ -177,8 +180,7 @@ class TestExtendedPostIndex:
         post = await service.create_post("내용", tags=[])
         before = await redis_client.zscore("posts:expiring", post["id"])
 
-        for _ in range(100):
-            await service.recommend_post(post["id"])
+        await service.recommend_post(post["id"], "anon_a")  # 5점 × 60초 = 300초 연장
 
         after = await redis_client.zscore("posts:expiring", post["id"])
         assert after >= before + 300 - 2

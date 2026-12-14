@@ -4,9 +4,8 @@
 이 모듈은 환경 변수 설정, Redis 및 Supabase 클라이언트 초기화를 담당합니다.
 """
 
-import os
 from functools import lru_cache
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 import redis.asyncio as redis
@@ -26,6 +25,8 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         case_sensitive=False,
+        # 예전 .env에 남은 설정 키(예: RECOMMENDATION_EXTENSION_TTL)가 있어도 시작되도록 무시
+        extra="ignore",
     )
 
     # FastAPI 설정
@@ -43,21 +44,43 @@ class Settings(BaseSettings):
     redis_password: Optional[str] = None
     redis_max_connections: int = 50
 
-    # Supabase 설정
-    supabase_url: str
-    supabase_key: str
+    # Supabase 설정 (STAR_STORE_BACKEND=supabase일 때만 필요)
+    supabase_url: Optional[str] = None
+    supabase_key: Optional[str] = None
     supabase_service_role_key: Optional[str] = None
 
     # OpenAI 설정
     openai_api_key: str
     openai_model: str = "gpt-4o-mini"
 
-    # 비즈니스 로직 설정 (초 단위)
+    # 별 수명 규칙 (밝기 점수)
+    # 별은 post_default_ttl초 동안 살고, 1인 1회 조회·공감이 점수를 올립니다.
+    # 점수 1점마다 star_seconds_per_point초씩 수명이 늘고(남은 수명은 star_max_ttl까지),
+    # 점수가 star_permanent_score에 닿으면 영원히 남는 별이 되어 영구 저장소로 옮겨집니다.
     post_default_ttl: int = 600  # 10분
-    recommendation_extension_ttl: int = 300  # 5분
-    recommendation_extension_threshold: int = 100
-    hall_of_fame_view_threshold: int = 100000
+    star_view_points: int = 1
+    star_recommend_points: int = 5
+    star_seconds_per_point: int = 60
+    star_max_ttl: int = 86400  # 남은 수명 상한 24시간
+    star_permanent_score: int = 100
     report_blind_threshold: int = 50
+
+    # 영원히 남는 별 저장소: sqlite(로컬 파일) 또는 supabase
+    star_store_backend: Literal["sqlite", "supabase"] = "sqlite"
+    star_store_sqlite_path: str = "data/stars.db"
+
+    # 익명 토큰 서명 키. 비워 두면 서버가 켜질 때마다 새로 만들어 이전 토큰이 무효가 됩니다.
+    # 운영에서는 반드시 길고 임의인 값을 넣으세요.
+    anon_token_secret: Optional[str] = None
+    # 프록시 뒤에서만 True: X-Forwarded-For의 첫 주소를 클라이언트 IP로 씁니다.
+    trust_forwarded_for: bool = False
+
+    # 속도 제한 (0이면 끔)
+    rate_limit_token_per_hour: int = 20  # IP당 익명 토큰 발급
+    rate_limit_post_per_minute: int = 3  # 익명 ID당 별 작성
+    rate_limit_post_per_hour: int = 30  # 익명 ID당 별 작성
+    rate_limit_post_ip_per_minute: int = 10  # IP당 별 작성
+    rate_limit_reaction_per_minute: int = 60  # 익명 ID당 공감·신고
 
     # 로깅 설정
     log_level: str = "INFO"

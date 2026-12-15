@@ -1,3 +1,5 @@
+> **보관 안내 (2026-12-12):** 이 문서의 Flutter 앱(`flutter_app/`)은 main에서 빠졌고 git 태그 `archive/flutter-app`에 그대로 보관돼 있습니다. 꺼내 보려면 `git checkout archive/flutter-app`.
+
 # 🎋 Anonymous Bamboo Forest - FULL PROJECT COMPLETE! 🎋
 
 ## 🎉 Project Overview

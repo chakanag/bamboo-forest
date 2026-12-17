@@ -356,3 +356,44 @@ button.quiet {
   width: 100%;
   text-align: center;
 }
+
+/* 자해·자살 관련 글을 띄운 뒤 보여주는 도움 안내 */
+.support-notice {
+  position: absolute;
+  z-index: 25;
+  left: 50%;
+  bottom: 3rem;
+  transform: translateX(-50%);
+  width: min(26rem, calc(100vw - 2rem));
+  padding: 1rem 1.25rem;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.support-notice p {
+  margin: 0 0 0.75rem;
+  line-height: 1.5;
+}
+
+.support-notice .actions {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
+.support-notice a.button {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.5rem 0.9rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.support-notice a.button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

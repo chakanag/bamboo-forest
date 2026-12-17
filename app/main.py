@@ -15,6 +15,8 @@ from app.api.deps import get_star_store
 from app.api.endpoints.auth import router as auth_router
 from app.api.endpoints.posts import router as posts_router
 from app.core.config import get_settings, close_connections, logger
+from app.api.endpoints.stream import router as stream_router
+from app.services import events
 from app.services.lifecycle import migrate_promoted
 from app.services.redis_service import RedisService
 from app.core.config import get_redis
@@ -38,11 +40,17 @@ async def lifespan(app: FastAPI):
     redis_service = RedisService(redis_client)
     star_store = get_star_store()
 
+    # 실시간 이벤트 허브: Redis 채널을 한 번 구독해 SSE 구독자들에게 나눠 줍니다.
+    hub = events.get_event_hub()
+    hub.start()
+
     async def cleanup_task():
-        """주기적 정리: 만료 인덱스 정리 + 영구 승격된 별 저장(실패분 재시도)"""
+        """주기적 정리: 만료 인덱스 정리(+소멸 이벤트) + 영구 승격된 별 저장(실패분 재시도)"""
         while True:
             try:
-                await redis_service.cleanup_expired_indexes()
+                faded = await redis_service.cleanup_expired_indexes()
+                for post_id in faded:
+                    await events.publish(redis_client, events.STAR_FADED, {"id": post_id})
             except Exception as e:
                 logger.error(f"인덱스 정리 실패: {str(e)}")
             try:
@@ -58,6 +66,7 @@ async def lifespan(app: FastAPI):
 
     # Shutdown
     logger.info("애플리케이션 종료 중...")
+    await hub.stop()
     cleanup_task_obj.cancel()
     try:
         await cleanup_task_obj
@@ -112,6 +121,7 @@ async def global_exception_handler(request, exc):
 # 라우터 등록
 app.include_router(auth_router)
 app.include_router(posts_router)
+app.include_router(stream_router)
 
 
 # 헬스 체크 엔드포인트

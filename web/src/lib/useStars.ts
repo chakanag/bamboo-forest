@@ -3,16 +3,24 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError, getApi } from "./api";
+import { STAR_EVENT_TYPES, applyStarEvent, parseStarEvent } from "./events";
 import { toLiveStars } from "./stars";
 import type { LiveStar, Star } from "./types";
 
+/** 실시간 연결이 없을 때 목록을 새로 고치는 간격 */
 const REFRESH_MS = 20_000;
+/** 실시간 연결이 있을 때도 놓친 변화를 맞추려고 가끔 새로 고칩니다. */
+const LIVE_REFRESH_MS = 120_000;
 
-/** 살아 있는 별과 영원히 남는 별을 함께 불러오고, 20초마다 새로 고칩니다. */
+/**
+ * 살아 있는 별과 영원히 남는 별을 불러오고, 실시간 이벤트(SSE)로 바로바로 반영합니다.
+ * 브라우저가 SSE를 못 쓰거나 연결이 끊기면 20초마다 새로 고칩니다.
+ */
 export function useStars() {
   const [stars, setStars] = useState<LiveStar[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [live, setLive] = useState(false);
   const local = useRef(new Map<string, LiveStar>());
 
   const refresh = useCallback(async () => {
@@ -35,27 +43,69 @@ export function useStars() {
     }
   }, []);
 
+  // 처음 한 번 바로 불러오고, 화면으로 돌아올 때마다 새로 고칩니다.
   useEffect(() => {
-    // 처음 한 번 바로 불러오고, 이후 주기적으로 새로 고칩니다.
     const first = setTimeout(refresh, 0);
-    const timer = setInterval(refresh, REFRESH_MS);
     const onVisible = () => {
       if (document.visibilityState === "visible") refresh();
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       clearTimeout(first);
-      clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [refresh]);
+
+  // 주기적 새로 고침 (실시간 연결이 있으면 드물게)
+  useEffect(() => {
+    const timer = setInterval(refresh, live ? LIVE_REFRESH_MS : REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [refresh, live]);
+
+  // 실시간 구독 (브라우저가 끊긴 연결을 알아서 다시 잇습니다)
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.EventSource === "undefined") return;
+    const source = new window.EventSource(getApi().streamUrl());
+    let connectedBefore = false;
+
+    const onStarEvent = (type: string) => (e: Event) => {
+      const event = parseStarEvent(type, (e as MessageEvent<string>).data);
+      if (!event) return;
+      if (event.type === "star.blinded" || event.type === "star.faded") {
+        local.current.delete(event.data.id);
+      }
+      setStars((prev) => applyStarEvent(prev, event));
+    };
+    const handlers = STAR_EVENT_TYPES.map((type) => [type, onStarEvent(type)] as const);
+    for (const [type, handler] of handlers) source.addEventListener(type, handler);
+
+    const onReady = () => {
+      setLive(true);
+      // 다시 연결됐으면 끊긴 동안 놓친 변화를 맞춥니다.
+      if (connectedBefore) refresh();
+      connectedBefore = true;
+    };
+    const onResync = () => refresh();
+    const onError = () => setLive(false);
+    source.addEventListener("ready", onReady);
+    source.addEventListener("resync", onResync);
+    source.addEventListener("error", onError);
+
+    return () => {
+      for (const [type, handler] of handlers) source.removeEventListener(type, handler);
+      source.removeEventListener("ready", onReady);
+      source.removeEventListener("resync", onResync);
+      source.removeEventListener("error", onError);
+      source.close();
     };
   }, [refresh]);
 
   /** 방금 만들었거나 새로 받은 별 하나를 목록에 반영합니다. */
   const upsert = useCallback((star: Star) => {
-    const live: LiveStar = { ...star, fetchedAt: Date.now() };
-    local.current.set(star.id, live);
-    setStars((prev) => [...prev.filter((s) => s.id !== star.id), live]);
+    const liveStar: LiveStar = { ...star, fetchedAt: Date.now() };
+    local.current.set(star.id, liveStar);
+    setStars((prev) => [...prev.filter((s) => s.id !== star.id), liveStar]);
   }, []);
 
-  return { stars, error, loading, refresh, upsert };
+  return { stars, error, loading, live, refresh, upsert };
 }

@@ -8,6 +8,7 @@
 - 상세 조회는 토큰이 있을 때만, 익명 ID당 한 번 조회수와 점수를 올립니다.
 """
 
+from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
 
 import redis.asyncio as redis
@@ -17,16 +18,21 @@ from loguru import logger
 from app.api.deps import client_ip_hash, get_star_store, optional_anon, require_anon
 from app.core.config import get_redis, get_settings
 from app.schemas.post import (
+    ContentRejectedResponse,
     PostCreate,
+    PostCreateResponse,
     PostListResponse,
     PostRecommendResponse,
     PostReportResponse,
     PostResponse,
     PostStatus,
+    SupportNotice,
 )
+from app.services import events
 from app.services import redis_service as rs
 from app.services.ai_service import AIService
 from app.services.lifecycle import migrate_promoted, star_to_post
+from app.services.moderation import Moderator, get_moderator
 from app.services.rate_limit import Rule, enforce
 from app.services.redis_service import RedisService, brightness
 from app.services.star_store import StarStore
@@ -52,21 +58,50 @@ async def _reaction_limit(redis_client: redis.Redis, anon_id: str) -> None:
     )
 
 
-@router.post("/", response_model=PostResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/",
+    response_model=PostCreateResponse,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        400: {"model": ContentRejectedResponse, "description": "모더레이션으로 거절됨"},
+        503: {"model": ContentRejectedResponse, "description": "모더레이션을 할 수 없어 거절됨"},
+    },
+)
 async def create_post(
     background_tasks: BackgroundTasks,
     post: PostCreate,
     anon_id: str = Depends(require_anon),
     ip_hash: str = Depends(client_ip_hash),
     redis_client: redis.Redis = Depends(get_redis),
+    moderator: Moderator = Depends(get_moderator),
 ):
-    """새 별 만들기. AI 태깅은 백그라운드에서 처리됩니다."""
+    """
+    새 별 만들기. 띄우기 전에 모더레이션을 거치고, AI 태깅은 백그라운드에서 처리됩니다.
+    자해·자살 관련 글은 막지 않고 응답의 support에 도움 안내를 싣습니다.
+    """
     await enforce(
         redis_client,
         Rule("post:m", anon_id, settings.rate_limit_post_per_minute, 60),
         Rule("post:h", anon_id, settings.rate_limit_post_per_hour, 3600),
         Rule("post:ip", ip_hash, settings.rate_limit_post_ip_per_minute, 60),
     )
+
+    verdict = await moderator.check(post.content)
+    if not verdict.allowed:
+        status_code = (
+            status.HTTP_503_SERVICE_UNAVAILABLE
+            if verdict.reason == "moderation_unavailable"
+            else status.HTTP_400_BAD_REQUEST
+        )
+        raise HTTPException(
+            status_code=status_code,
+            detail={
+                "code": "CONTENT_REJECTED",
+                "reason": verdict.reason,
+                "message": verdict.message,
+            },
+        )
+
     try:
         redis_service = RedisService(redis_client)
         post_data = await redis_service.create_post(
@@ -76,7 +111,14 @@ async def create_post(
         ai_service = AIService(redis_client)
         background_tasks.add_task(ai_service.tag_post, post_data["id"], post_data["content"])
 
-        return PostResponse(**post_data)
+        await events.publish(redis_client, events.STAR_BORN, post_data)
+
+        support = (
+            SupportNotice(message=verdict.support.message, phone=verdict.support.phone)
+            if verdict.support
+            else None
+        )
+        return PostCreateResponse(**post_data, support=support)
 
     except Exception:
         logger.exception("게시글 생성 실패")
@@ -127,6 +169,35 @@ async def _settle_promotion(redis_service: RedisService, store: StarStore, post_
     await migrate_promoted(redis_service, store, [post_id])
 
 
+def _engagement_update(post_id: str, result: rs.Engagement, counter: str) -> dict:
+    """살아 있는 별의 조회·공감 결과를 star.updated 이벤트 data로 만듭니다."""
+    ttl = max(0, result.ttl)
+    return {
+        "id": post_id,
+        counter: result.count,
+        "score": result.score,
+        "brightness": brightness(result.score, PostStatus.ACTIVE.value),
+        "ttl_seconds": ttl,
+        "expires_at": (datetime.now(timezone.utc) + timedelta(seconds=ttl)).isoformat(),
+    }
+
+
+async def _publish_permanent(
+    redis_client: redis.Redis, redis_service: RedisService, store: StarStore, post_id: str
+) -> None:
+    """영원히 남는 별이 된 별 전체를 star.permanent로 알립니다."""
+    try:
+        post = await redis_service.get_post(post_id)
+        if post is None:
+            star = await store.get_star(post_id)
+            post = star_to_post(star) if star else None
+    except Exception:
+        logger.exception(f"승격 이벤트용 별 조회 실패: {post_id}")
+        return
+    if post is not None:
+        await events.publish(redis_client, events.STAR_PERMANENT, post)
+
+
 @router.get("/{post_id}", response_model=PostResponse)
 async def get_post(
     post_id: str,
@@ -142,6 +213,14 @@ async def get_post(
             engagement = await redis_service.view_post(post_id, anon_id)
             if engagement.promoted or engagement.code == rs.PENDING_PERMANENT:
                 await _settle_promotion(redis_service, store, post_id)
+            if engagement.promoted:
+                await _publish_permanent(redis_client, redis_service, store, post_id)
+            elif engagement.code == rs.OK:
+                await events.publish(
+                    redis_client,
+                    events.STAR_UPDATED,
+                    _engagement_update(post_id, engagement, "views"),
+                )
 
         post = await redis_service.get_post(post_id)
         if post:  # 살아 있는 별, 또는 승격됐지만 아직 옮기지 못한 별
@@ -149,7 +228,11 @@ async def get_post(
 
         # Redis에 없으면 영원히 남는 별일 수 있습니다.
         if anon_id:
-            await store.react(post_id, anon_id, "view", settings.report_blind_threshold)
+            viewed = await store.react(post_id, anon_id, "view", settings.report_blind_threshold)
+            if viewed.found and not viewed.duplicate:
+                await events.publish(
+                    redis_client, events.STAR_UPDATED, {"id": post_id, "views": viewed.views}
+                )
         star = await store.get_star(post_id)
         if star is None:
             raise _not_found()
@@ -191,6 +274,13 @@ async def recommend_post(
         if result.code in (rs.OK, rs.DUPLICATE):
             if result.promoted:
                 await _settle_promotion(redis_service, store, post_id)
+                await _publish_permanent(redis_client, redis_service, store, post_id)
+            elif result.code == rs.OK:
+                await events.publish(
+                    redis_client,
+                    events.STAR_UPDATED,
+                    _engagement_update(post_id, result, "recommendations"),
+                )
             duplicate = result.code == rs.DUPLICATE
             message = None
             if result.promoted:
@@ -225,6 +315,12 @@ async def recommend_post(
                 ttl_seconds=0,
                 score=stored.score,
                 message="블라인드된 게시글은 추천할 수 없습니다.",
+            )
+        if not stored.duplicate:
+            await events.publish(
+                redis_client,
+                events.STAR_UPDATED,
+                {"id": post_id, "recommendations": stored.recommendations, "score": stored.score},
             )
         return PostRecommendResponse(
             success=not stored.duplicate,
@@ -267,6 +363,12 @@ async def report_post(
 
         if outcome.code in (rs.OK, rs.DUPLICATE):
             duplicate = outcome.code == rs.DUPLICATE
+            if outcome.newly_blinded:
+                await events.publish(redis_client, events.STAR_BLINDED, {"id": post_id})
+            elif not duplicate:
+                await events.publish(
+                    redis_client, events.STAR_UPDATED, {"id": post_id, "reports": outcome.reports}
+                )
             return PostReportResponse(
                 success=not duplicate,
                 already_reported=duplicate,
@@ -281,6 +383,11 @@ async def report_post(
             raise _not_found()
         if stored.newly_blinded:
             logger.warning(f"영원히 남는 별 블라인드됨: {post_id}")
+            await events.publish(redis_client, events.STAR_BLINDED, {"id": post_id})
+        elif not stored.duplicate:
+            await events.publish(
+                redis_client, events.STAR_UPDATED, {"id": post_id, "reports": stored.reports}
+            )
         return PostReportResponse(
             success=not stored.duplicate,
             already_reported=stored.duplicate,

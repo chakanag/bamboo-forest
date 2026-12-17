@@ -453,7 +453,7 @@ class RedisService:
             pipe.zrem(key, post_id)
         await pipe.execute()
 
-    async def cleanup_expired_indexes(self):
+    async def cleanup_expired_indexes(self) -> list[str]:
         """
         만료된 별 인덱스 정리
 
@@ -461,20 +461,23 @@ class RedisService:
         - 별이 이미 사라졌으면 모든 인덱스에서 제거하고
         - 아직 살아 있으면(연장 등) 실제 TTL로 만료 시각을 다시 맞춥니다.
         주기적으로 실행되어야 합니다.
+
+        Returns:
+            list[str]: 이번에 사라진 것으로 정리한 별 ID (소멸 이벤트용)
         """
         now = _now_ts()
 
         candidate_ids = await self.redis.zrangebyscore(EXPIRING_KEY, 0, now)
 
         if not candidate_ids:
-            return
+            return []
 
         pipe = self.redis.pipeline(transaction=False)
         for post_id in candidate_ids:
             pipe.ttl(_post_key(post_id))
         ttls = await pipe.execute()
 
-        removed = 0
+        removed: list[str] = []
         pipe = self.redis.pipeline(transaction=True)
         for post_id, ttl in zip(candidate_ids, ttls):
             if ttl > 0:
@@ -486,7 +489,7 @@ class RedisService:
                 pipe.zrem(EXPIRING_KEY, post_id)
                 pipe.zrem(RANK_VIEWS_KEY, post_id)
                 pipe.zrem(RANK_RECS_KEY, post_id)
-                removed += 1
+                removed.append(post_id)
             else:
                 # TTL 없는 키 (-1): 영구 승격된 별은 승격 대기열이 처리합니다.
                 pipe.zrem(EXPIRING_KEY, post_id)
@@ -494,7 +497,8 @@ class RedisService:
         await pipe.execute()
 
         if removed:
-            logger.info(f"만료된 인덱스 정리됨: {removed}개")
+            logger.info(f"만료된 인덱스 정리됨: {len(removed)}개")
+        return removed
 
     async def get_ranking(
         self, rank_type: Literal["views", "recs"], limit: int = 10

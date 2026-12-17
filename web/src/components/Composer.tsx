@@ -3,13 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 
 import { ApiError, getApi } from "@/lib/api";
-import type { Star } from "@/lib/types";
+import type { CreatedStar } from "@/lib/types";
 
 const MAX_LENGTH = 200;
 
 interface Props {
   onClose(): void;
-  onCreated(star: Star): void;
+  onCreated(star: CreatedStar): void;
 }
 
 /** 새 별 띄우기. 익명 토큰이 없으면 이때 먼저 받습니다. */

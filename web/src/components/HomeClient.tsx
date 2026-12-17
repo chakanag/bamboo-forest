@@ -3,7 +3,7 @@
 import { useCallback, useState } from "react";
 
 import { APP_NAME, APP_TAGLINE } from "@/lib/site";
-import type { Star } from "@/lib/types";
+import type { CreatedStar, SupportNotice } from "@/lib/types";
 import { useStars } from "@/lib/useStars";
 import Composer from "./Composer";
 import StarList from "./StarList";
@@ -20,6 +20,7 @@ export default function HomeClient({ initialStarId }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(initialStarId ?? null);
   const [view, setView] = useState<"universe" | "list">("universe");
   const [composing, setComposing] = useState(false);
+  const [support, setSupport] = useState<SupportNotice | null>(null);
 
   const select = useCallback((id: string | null) => {
     setSelectedId(id);
@@ -28,9 +29,10 @@ export default function HomeClient({ initialStarId }: Props) {
   }, []);
 
   const onCreated = useCallback(
-    (star: Star) => {
+    ({ support: notice, ...star }: CreatedStar) => {
       upsert(star);
       setComposing(false);
+      setSupport(notice);
       select(star.id);
     },
     [upsert, select],
@@ -81,6 +83,18 @@ export default function HomeClient({ initialStarId }: Props) {
           onClose={() => select(null)}
           onChange={upsert}
         />
+      )}
+
+      {support && (
+        <aside className="support-notice" role="status" aria-live="polite">
+          <p>{support.message}</p>
+          <div className="actions">
+            <a className="button primary" href={`tel:${support.phone}`}>
+              {support.phone}에 전화하기
+            </a>
+            <button onClick={() => setSupport(null)}>닫기</button>
+          </div>
+        </aside>
       )}
 
       {composing && <Composer onClose={() => setComposing(false)} onCreated={onCreated} />}

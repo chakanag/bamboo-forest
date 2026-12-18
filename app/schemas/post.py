@@ -93,6 +93,39 @@ class PostResponse(BaseModel):
         }
 
 
+class SupportNotice(BaseModel):
+    """자해·자살 관련 글에 함께 보여줄 도움 안내"""
+
+    message: str = Field(..., description="보여줄 안내 문구")
+    phone: str = Field(..., description="상담 전화번호")
+
+
+class PostCreateResponse(PostResponse):
+    """
+    별 생성 응답: 별 정보에 더해, 필요할 때 도움 안내를 함께 싣습니다.
+    """
+
+    support: Optional[SupportNotice] = Field(
+        None, description="자해·자살 관련 글이면 도움 기관 안내, 아니면 null"
+    )
+
+
+class ContentRejectedDetail(BaseModel):
+    """모더레이션으로 거절된 이유"""
+
+    code: Literal["CONTENT_REJECTED"] = "CONTENT_REJECTED"
+    reason: Literal["personal_info", "blocked_word", "unsafe", "moderation_unavailable"] = Field(
+        ..., description="거절 사유 코드"
+    )
+    message: str = Field(..., description="사용자에게 보여줄 문구")
+
+
+class ContentRejectedResponse(BaseModel):
+    """별 생성이 모더레이션으로 거절됐을 때 (400)"""
+
+    detail: ContentRejectedDetail
+
+
 class PostListResponse(BaseModel):
     """
     게시글 목록 응답 스키마

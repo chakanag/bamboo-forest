@@ -4,6 +4,7 @@
 - 실제 Redis 대신 fakeredis(Lua 지원)를 테스트마다 새로 만들어 주입합니다.
   → 로컬에 Redis를 띄우지 않아도 되고, 테스트끼리 데이터가 섞이지 않습니다.
 - OpenAI 클라이언트는 가짜로 바꿔서 실제 API를 호출하지 않습니다 (비용·네트워크 없음).
+- 글 모더레이션은 비용 없는 local 검사만 씁니다 (OpenAI moderation은 가짜로 따로 시험).
 - 영원히 남는 별 저장소는 테스트마다 새 메모리 SQLite를 씁니다 (Supabase 없음).
 - 비즈니스 설정값은 .env와 상관없이 고정합니다. 속도 제한은 크게 열어 두고,
   속도 제한 테스트에서만 낮춥니다.
@@ -32,6 +33,11 @@ _TEST_ENV = {
     "RATE_LIMIT_POST_PER_HOUR": "100000",
     "RATE_LIMIT_POST_IP_PER_MINUTE": "100000",
     "RATE_LIMIT_REACTION_PER_MINUTE": "100000",
+    "RATE_LIMIT_STREAM_PER_MINUTE": "100000",
+    "MODERATION_PROVIDER": "local",
+    "MODERATION_BLOCKLIST_PATH": "",
+    "MODERATION_FAIL_CLOSED": "false",
+    "SSE_HEARTBEAT_SECONDS": "15",
     "LOG_LEVEL": "WARNING",
 }
 os.environ.update(_TEST_ENV)

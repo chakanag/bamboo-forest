@@ -82,6 +82,29 @@ class Settings(BaseSettings):
     rate_limit_post_ip_per_minute: int = 10  # IP당 별 작성
     rate_limit_reaction_per_minute: int = 60  # 익명 ID당 공감·신고
 
+    # 글 모더레이션 (별을 띄우기 전에 검사)
+    # local: 개인정보 패턴 + 금칙어 파일만 검사 (비용 없음)
+    # openai: local 검사 뒤 OpenAI moderation API도 호출 (OPENAI_API_KEY 필요)
+    moderation_provider: Literal["local", "openai"] = "local"
+    moderation_openai_model: str = "omni-moderation-latest"
+    # OpenAI 호출이 실패하면 True: 거절, False: local 검사만 통과하면 허용
+    moderation_fail_closed: bool = False
+    # 이 OpenAI 카테고리에 걸리면 거절 (쉼표로 구분, OpenAI 표기 그대로)
+    moderation_block_categories: str = (
+        "sexual,sexual/minors,hate,hate/threatening,harassment/threatening,"
+        "violence/graphic,self-harm/instructions,illicit/violent"
+    )
+    # 금칙어 파일 (한 줄에 하나, #은 주석). 비워 두면 기본 파일을 씁니다.
+    moderation_blocklist_path: Optional[str] = None
+    # 개인정보(전화번호·주민등록번호·이메일) 패턴 차단
+    moderation_block_personal_info: bool = True
+
+    # 실시간 갱신 (SSE)
+    sse_heartbeat_seconds: int = 15  # 연결 유지용 빈 메시지 간격
+    sse_max_clients: int = 1000  # 프로세스당 동시 구독 수 상한
+    sse_client_queue_size: int = 100  # 느린 구독자에게 쌓아 둘 이벤트 수
+    rate_limit_stream_per_minute: int = 30  # IP당 구독 연결 시도
+
     # 로깅 설정
     log_level: str = "INFO"
 

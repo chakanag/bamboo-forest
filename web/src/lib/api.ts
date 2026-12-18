@@ -8,6 +8,8 @@
 
 import type {
   AnonToken,
+  CreatedStar,
+  RejectReason,
   RecommendResult,
   ReportResult,
   Star,
@@ -30,6 +32,8 @@ export class ApiError extends Error {
     readonly status: number,
     /** 429일 때 다시 시도할 수 있기까지 남은 초 */
     readonly retryAfter: number | null = null,
+    /** 모더레이션으로 거절됐을 때 사유 */
+    readonly reason: RejectReason | null = null,
   ) {
     super(message);
     this.name = "ApiError";
@@ -47,6 +51,10 @@ export function errorMessage(body: unknown, status: number): string {
   if (body && typeof body === "object") {
     const b = body as Record<string, unknown>;
     if (typeof b.detail === "string") return b.detail;
+    if (b.detail && typeof b.detail === "object" && !Array.isArray(b.detail)) {
+      const d = b.detail as Record<string, unknown>;
+      if (typeof d.message === "string") return d.message;
+    }
     if (Array.isArray(b.detail) && b.detail.length > 0) {
       const first = b.detail[0] as Record<string, unknown>;
       if (typeof first?.msg === "string") return first.msg.replace(/^Value error, /, "");
@@ -56,6 +64,17 @@ export function errorMessage(body: unknown, status: number): string {
   if (status === 429) return "요청이 너무 많아요. 잠시 후 다시 시도해 주세요.";
   if (status >= 500) return "서버에 문제가 생겼어요. 잠시 후 다시 시도해 주세요.";
   return "요청을 처리하지 못했어요.";
+}
+
+/** 모더레이션 거절 응답이면 사유를 꺼냅니다. */
+export function rejectReason(body: unknown): RejectReason | null {
+  if (!body || typeof body !== "object") return null;
+  const detail = (body as Record<string, unknown>).detail;
+  if (!detail || typeof detail !== "object" || Array.isArray(detail)) return null;
+  const d = detail as Record<string, unknown>;
+  return d.code === "CONTENT_REJECTED" && typeof d.reason === "string"
+    ? (d.reason as RejectReason)
+    : null;
 }
 
 export function createApiClient({ baseUrl, storage = null, fetch: fetchImpl }: ApiClientOptions) {
@@ -110,6 +129,7 @@ export function createApiClient({ baseUrl, storage = null, fetch: fetchImpl }: A
         errorMessage(body, res.status),
         res.status,
         Number.isFinite(retry) && retry > 0 ? retry : null,
+        rejectReason(body),
       );
     }
     return body as T;
@@ -156,6 +176,8 @@ export function createApiClient({ baseUrl, storage = null, fetch: fetchImpl }: A
   return {
     ensureToken,
     hasToken: () => readToken() !== null,
+    /** 실시간 이벤트(SSE) 주소. 토큰 없이 구독합니다. */
+    streamUrl: () => `${root}/api/v1/stream`,
     forgetToken: () => writeToken(null),
 
     listActive: (page = 1, perPage = 100) =>
@@ -164,8 +186,9 @@ export function createApiClient({ baseUrl, storage = null, fetch: fetchImpl }: A
       request<StarList>(`/api/v1/posts/permanent?page=${page}&per_page=${perPage}`),
     /** 상세. 토큰이 있으면 1인 1회 조회로 셉니다. */
     getStar: (postId: string) => request<Star>(`/api/v1/posts/${id(postId)}`, {}, "optional"),
+    /** 별 띄우기. 모더레이션에 걸리면 ApiError(reason 있음). */
     createStar: (content: string) =>
-      request<Star>(
+      request<CreatedStar>(
         "/api/v1/posts/",
         { method: "POST", body: JSON.stringify({ content, content_type: "text" }) },
         "required",

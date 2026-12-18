@@ -12,6 +12,7 @@ import redis.asyncio as redis
 from openai import AsyncOpenAI
 
 from app.core.config import get_settings
+from app.services import events
 from app.services.redis_service import RedisService
 from loguru import logger
 
@@ -108,7 +109,9 @@ class AIService:
 
             # Redis에 태그 저장 (API가 읽는 'tags' 필드에 JSON으로, 만료된 글이면 저장 안 함)
             saved = await RedisService(self.redis).update_tags(post_id, tags)
-            if not saved:
+            if saved:
+                await events.publish(self.redis, events.STAR_UPDATED, {"id": post_id, "tags": tags})
+            else:
                 logger.info(f"AI 태깅 결과 버림 (게시글 만료): {post_id}")
 
             return tags

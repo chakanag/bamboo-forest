@@ -1,0 +1,1060 @@
+{
+  "components": {
+    "schemas": {
+      "AnonTokenResponse": {
+        "description": "익명 토큰 발급 응답\n\n클라이언트는 token을 기기에 저장해 두고 요청마다\n`Authorization: Bearer <token>` 헤더로 보냅니다.",
+        "properties": {
+          "token": {
+            "description": "익명 토큰",
+            "title": "Token",
+            "type": "string"
+          },
+          "token_type": {
+            "const": "bearer",
+            "default": "bearer",
+            "title": "Token Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "AnonTokenResponse",
+        "type": "object"
+      },
+      "ContentRejectedDetail": {
+        "description": "모더레이션으로 거절된 이유",
+        "properties": {
+          "code": {
+            "const": "CONTENT_REJECTED",
+            "default": "CONTENT_REJECTED",
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "description": "사용자에게 보여줄 문구",
+            "title": "Message",
+            "type": "string"
+          },
+          "reason": {
+            "description": "거절 사유 코드",
+            "enum": [
+              "personal_info",
+              "blocked_word",
+              "unsafe",
+              "moderation_unavailable"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "message"
+        ],
+        "title": "ContentRejectedDetail",
+        "type": "object"
+      },
+      "ContentRejectedResponse": {
+        "description": "별 생성이 모더레이션으로 거절됐을 때 (400)",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/ContentRejectedDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ContentRejectedResponse",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "PostCreate": {
+        "description": "게시글 생성 요청 스키마\n\n사용자로부터 받을 입력 데이터를 정의합니다.",
+        "properties": {
+          "content": {
+            "description": "게시글 내용 (최대 200자)",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          },
+          "content_type": {
+            "const": "text",
+            "default": "text",
+            "description": "별의 콘텐츠 종류. 지금은 text만 받고, 이미지는 나중에 추가합니다.",
+            "title": "Content Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "title": "PostCreate",
+        "type": "object"
+      },
+      "PostCreateResponse": {
+        "description": "별 생성 응답: 별 정보에 더해, 필요할 때 도움 안내를 함께 싣습니다.",
+        "example": {
+          "brightness": 0.67,
+          "content": "오늘 날씨가 정말 좋네요! ☀️",
+          "content_type": "text",
+          "created_at": "2026-01-13T23:30:00Z",
+          "expires_at": "2026-01-13T23:38:00Z",
+          "id": "post_123456",
+          "recommendations": 5,
+          "reports": 0,
+          "score": 67,
+          "status": "active",
+          "tags": [
+            "일상",
+            "감성"
+          ],
+          "ttl_seconds": 480,
+          "views": 42
+        },
+        "properties": {
+          "brightness": {
+            "default": 0.0,
+            "description": "밝기 0~1 (영구 기준 점수 대비, 영원히 남는 별은 1)",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Brightness",
+            "type": "number"
+          },
+          "content": {
+            "description": "게시글 내용 (블라인드면 빈 문자열)",
+            "title": "Content",
+            "type": "string"
+          },
+          "content_type": {
+            "const": "text",
+            "default": "text",
+            "description": "콘텐츠 종류",
+            "title": "Content Type",
+            "type": "string"
+          },
+          "created_at": {
+            "description": "생성 시각",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "사라질 예정 시각 (서버 계산). 영원히 남는 별은 null",
+            "title": "Expires At"
+          },
+          "id": {
+            "description": "게시글 고유 ID",
+            "title": "Id",
+            "type": "string"
+          },
+          "recommendations": {
+            "default": 0,
+            "description": "추천수",
+            "minimum": 0.0,
+            "title": "Recommendations",
+            "type": "integer"
+          },
+          "reports": {
+            "default": 0,
+            "description": "신고수",
+            "minimum": 0.0,
+            "title": "Reports",
+            "type": "integer"
+          },
+          "score": {
+            "default": 0,
+            "description": "밝기 점수 (1인 1회 조회·공감으로 오름)",
+            "minimum": 0.0,
+            "title": "Score",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PostStatus",
+            "default": "active"
+          },
+          "support": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SupportNotice"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "자해·자살 관련 글이면 도움 기관 안내, 아니면 null"
+          },
+          "tags": {
+            "description": "AI가 생성한 태그 목록",
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "ttl_seconds": {
+            "description": "남은 수명 (초), 0이면 만료 또는 영원히 남는 별",
+            "minimum": 0.0,
+            "title": "Ttl Seconds",
+            "type": "integer"
+          },
+          "views": {
+            "default": 0,
+            "description": "조회수",
+            "minimum": 0.0,
+            "title": "Views",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "content",
+          "created_at",
+          "ttl_seconds"
+        ],
+        "title": "PostCreateResponse",
+        "type": "object"
+      },
+      "PostListResponse": {
+        "description": "게시글 목록 응답 스키마",
+        "properties": {
+          "page": {
+            "description": "현재 페이지",
+            "title": "Page",
+            "type": "integer"
+          },
+          "per_page": {
+            "description": "페이지당 게시글 수",
+            "title": "Per Page",
+            "type": "integer"
+          },
+          "posts": {
+            "items": {
+              "$ref": "#/components/schemas/PostResponse"
+            },
+            "title": "Posts",
+            "type": "array"
+          },
+          "total": {
+            "description": "전체 게시글 수",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "posts",
+          "total",
+          "page",
+          "per_page"
+        ],
+        "title": "PostListResponse",
+        "type": "object"
+      },
+      "PostRecommendResponse": {
+        "description": "게시글 추천 응답 스키마",
+        "example": {
+          "already_recommended": false,
+          "brightness": 0.65,
+          "is_permanent": false,
+          "promoted": false,
+          "recommendations": 12,
+          "score": 65,
+          "success": true,
+          "ttl_seconds": 3900
+        },
+        "properties": {
+          "already_recommended": {
+            "default": false,
+            "description": "이미 공감한 별인지",
+            "title": "Already Recommended",
+            "type": "boolean"
+          },
+          "brightness": {
+            "default": 0.0,
+            "description": "밝기 0~1",
+            "title": "Brightness",
+            "type": "number"
+          },
+          "is_permanent": {
+            "default": false,
+            "description": "영원히 남는 별인지",
+            "title": "Is Permanent",
+            "type": "boolean"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "결과 메시지",
+            "title": "Message"
+          },
+          "promoted": {
+            "default": false,
+            "description": "이번 공감으로 영원히 남는 별이 됐는지",
+            "title": "Promoted",
+            "type": "boolean"
+          },
+          "recommendations": {
+            "description": "업데이트된 공감수",
+            "title": "Recommendations",
+            "type": "integer"
+          },
+          "score": {
+            "default": 0,
+            "description": "밝기 점수",
+            "title": "Score",
+            "type": "integer"
+          },
+          "success": {
+            "description": "이번 공감이 반영됐는지",
+            "title": "Success",
+            "type": "boolean"
+          },
+          "ttl_seconds": {
+            "description": "남은 수명 (초), 영원히 남는 별은 0",
+            "title": "Ttl Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "success",
+          "recommendations",
+          "ttl_seconds"
+        ],
+        "title": "PostRecommendResponse",
+        "type": "object"
+      },
+      "PostReportResponse": {
+        "description": "게시글 신고 응답 스키마",
+        "example": {
+          "already_reported": false,
+          "message": "게시글이 신고되었습니다.",
+          "reports": 1,
+          "success": true
+        },
+        "properties": {
+          "already_reported": {
+            "default": false,
+            "description": "이미 신고한 별인지",
+            "title": "Already Reported",
+            "type": "boolean"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "신고 결과 메시지",
+            "title": "Message"
+          },
+          "reports": {
+            "description": "업데이트된 신고수",
+            "title": "Reports",
+            "type": "integer"
+          },
+          "success": {
+            "description": "이번 신고가 반영됐는지",
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "reports"
+        ],
+        "title": "PostReportResponse",
+        "type": "object"
+      },
+      "PostResponse": {
+        "description": "게시글 응답 스키마\n\nAPI 응답에서 클라이언트에게 반환할 데이터를 정의합니다.",
+        "example": {
+          "brightness": 0.67,
+          "content": "오늘 날씨가 정말 좋네요! ☀️",
+          "content_type": "text",
+          "created_at": "2026-01-13T23:30:00Z",
+          "expires_at": "2026-01-13T23:38:00Z",
+          "id": "post_123456",
+          "recommendations": 5,
+          "reports": 0,
+          "score": 67,
+          "status": "active",
+          "tags": [
+            "일상",
+            "감성"
+          ],
+          "ttl_seconds": 480,
+          "views": 42
+        },
+        "properties": {
+          "brightness": {
+            "default": 0.0,
+            "description": "밝기 0~1 (영구 기준 점수 대비, 영원히 남는 별은 1)",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Brightness",
+            "type": "number"
+          },
+          "content": {
+            "description": "게시글 내용 (블라인드면 빈 문자열)",
+            "title": "Content",
+            "type": "string"
+          },
+          "content_type": {
+            "const": "text",
+            "default": "text",
+            "description": "콘텐츠 종류",
+            "title": "Content Type",
+            "type": "string"
+          },
+          "created_at": {
+            "description": "생성 시각",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "사라질 예정 시각 (서버 계산). 영원히 남는 별은 null",
+            "title": "Expires At"
+          },
+          "id": {
+            "description": "게시글 고유 ID",
+            "title": "Id",
+            "type": "string"
+          },
+          "recommendations": {
+            "default": 0,
+            "description": "추천수",
+            "minimum": 0.0,
+            "title": "Recommendations",
+            "type": "integer"
+          },
+          "reports": {
+            "default": 0,
+            "description": "신고수",
+            "minimum": 0.0,
+            "title": "Reports",
+            "type": "integer"
+          },
+          "score": {
+            "default": 0,
+            "description": "밝기 점수 (1인 1회 조회·공감으로 오름)",
+            "minimum": 0.0,
+            "title": "Score",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PostStatus",
+            "default": "active"
+          },
+          "tags": {
+            "description": "AI가 생성한 태그 목록",
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "ttl_seconds": {
+            "description": "남은 수명 (초), 0이면 만료 또는 영원히 남는 별",
+            "minimum": 0.0,
+            "title": "Ttl Seconds",
+            "type": "integer"
+          },
+          "views": {
+            "default": 0,
+            "description": "조회수",
+            "minimum": 0.0,
+            "title": "Views",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "content",
+          "created_at",
+          "ttl_seconds"
+        ],
+        "title": "PostResponse",
+        "type": "object"
+      },
+      "PostStatus": {
+        "description": "게시글 상태",
+        "enum": [
+          "active",
+          "blinded",
+          "expired",
+          "permanent"
+        ],
+        "title": "PostStatus",
+        "type": "string"
+      },
+      "SupportNotice": {
+        "description": "자해·자살 관련 글에 함께 보여줄 도움 안내",
+        "properties": {
+          "message": {
+            "description": "보여줄 안내 문구",
+            "title": "Message",
+            "type": "string"
+          },
+          "phone": {
+            "description": "상담 전화번호",
+            "title": "Phone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message",
+          "phone"
+        ],
+        "title": "SupportNotice",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "description": "POST /api/v1/auth/anonymous 로 받은 익명 토큰",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/": {
+      "get": {
+        "description": "루트 엔드포인트\n\nAPI 기본 정보를 반환합니다.",
+        "operationId": "root__get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Root"
+      }
+    },
+    "/api/v1/auth/anonymous": {
+      "post": {
+        "description": "익명 토큰 발급. 기기에 저장해 두고 Authorization: Bearer 헤더로 보내세요.",
+        "operationId": "create_anonymous_token_api_v1_auth_anonymous_post",
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnonTokenResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Create Anonymous Token",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/posts/": {
+      "get": {
+        "description": "살아 있는 별 목록 (최신순)",
+        "operationId": "get_posts_api_v1_posts__get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "minimum": 1,
+              "title": "Per Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Posts",
+        "tags": [
+          "posts"
+        ]
+      },
+      "post": {
+        "description": "새 별 만들기. 띄우기 전에 모더레이션을 거치고, AI 태깅은 백그라운드에서 처리됩니다.\n자해·자살 관련 글은 막지 않고 응답의 support에 도움 안내를 싣습니다.",
+        "operationId": "create_post_api_v1_posts__post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostCreateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentRejectedResponse"
+                }
+              }
+            },
+            "description": "모더레이션으로 거절됨"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentRejectedResponse"
+                }
+              }
+            },
+            "description": "모더레이션을 할 수 없어 거절됨"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Post",
+        "tags": [
+          "posts"
+        ]
+      }
+    },
+    "/api/v1/posts/permanent": {
+      "get": {
+        "description": "영원히 남는 별 목록 (별자리, 최근 승격순)",
+        "operationId": "get_permanent_posts_api_v1_posts_permanent_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "minimum": 1,
+              "title": "Per Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Permanent Posts",
+        "tags": [
+          "posts"
+        ]
+      }
+    },
+    "/api/v1/posts/ranking/{rank_type}": {
+      "get": {
+        "description": "살아 있는 별의 조회수·공감수 랭킹",
+        "operationId": "get_ranking_api_v1_posts_ranking__rank_type__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rank_type",
+            "required": true,
+            "schema": {
+              "enum": [
+                "views",
+                "recs"
+              ],
+              "title": "Rank Type",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PostResponse"
+                  },
+                  "title": "Response Get Ranking Api V1 Posts Ranking  Rank Type  Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Ranking",
+        "tags": [
+          "posts"
+        ]
+      }
+    },
+    "/api/v1/posts/{post_id}": {
+      "get": {
+        "description": "별 상세. 토큰이 있으면 익명 ID당 한 번 조회수와 점수가 오릅니다.",
+        "operationId": "get_post_api_v1_posts__post_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "title": "Post Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Post",
+        "tags": [
+          "posts"
+        ]
+      }
+    },
+    "/api/v1/posts/{post_id}/recommend": {
+      "post": {
+        "description": "공감. 익명 ID당 한 번만 반영되고, 공감마다 밝기 점수가 올라 수명이 늘어납니다.\n점수가 기준에 닿으면 영원히 남는 별이 됩니다.",
+        "operationId": "recommend_post_api_v1_posts__post_id__recommend_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "title": "Post Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostRecommendResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Recommend Post",
+        "tags": [
+          "posts"
+        ]
+      }
+    },
+    "/api/v1/posts/{post_id}/report": {
+      "post": {
+        "description": "신고. 익명 ID당 한 번만 셉니다. 기준 수에 닿으면 블라인드됩니다.",
+        "operationId": "report_post_api_v1_posts__post_id__report_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "title": "Post Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostReportResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Report Post",
+        "tags": [
+          "posts"
+        ]
+      }
+    },
+    "/api/v1/stream": {
+      "get": {
+        "description": "별의 탄생·밝기 변화·영구 승격·블라인드·소멸을 실시간으로 받습니다.",
+        "operationId": "stream_stars_api_v1_stream_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {}
+            },
+            "description": "Server-Sent Events. 이벤트: ready, star.born(별 전체), star.updated(id와 바뀐 필드), star.permanent(별 전체), star.blinded({id}), star.faded({id}), resync(목록 다시 불러오기). 연결 유지를 위해 주석(: ping)이 주기적으로 옵니다."
+          },
+          "429": {
+            "description": "연결 시도가 너무 많음"
+          },
+          "503": {
+            "description": "동시 구독 수 상한"
+          }
+        },
+        "summary": "Stream Stars",
+        "tags": [
+          "stream"
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "description": "헬스 체크\n\n애플리케이션 상태를 확인합니다.",
+        "operationId": "health_check_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health Check"
+      }
+    }
+  }
+}

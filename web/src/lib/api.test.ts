@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { ApiError, TOKEN_STORAGE_KEY, createApiClient, errorMessage } from "./api";
+import { ApiError, TOKEN_STORAGE_KEY, createApiClient, errorMessage, rejectReason } from "./api";
 
 function memoryStorage(initial: Record<string, string> = {}) {
   const data = new Map(Object.entries(initial));
@@ -139,5 +139,35 @@ describe("에러", () => {
       "서버 내부 오류가 발생했습니다.",
     );
     expect(errorMessage(null, 503)).toContain("서버");
+  });
+
+  it("모더레이션 거절은 문구와 사유를 함께 알려 준다", async () => {
+    const rejected = {
+      detail: {
+        code: "CONTENT_REJECTED",
+        reason: "personal_info",
+        message: "전화번호, 주민등록번호, 이메일 같은 개인정보는 별에 담을 수 없어요.",
+      },
+    };
+    expect(rejectReason(rejected)).toBe("personal_info");
+    expect(rejectReason({ detail: "다른 에러" })).toBeNull();
+    expect(rejectReason(null)).toBeNull();
+
+    const fetchMock = vi.fn().mockResolvedValueOnce(json(400, rejected));
+    const api = createApiClient({
+      baseUrl: "http://api",
+      storage: memoryStorage({ [TOKEN_STORAGE_KEY]: "t1" }),
+      fetch: fetchMock,
+    });
+    const err = await api.createStar("010-1234-5678").catch((e) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err.status).toBe(400);
+    expect(err.reason).toBe("personal_info");
+    expect(err.message).toContain("개인정보");
+  });
+
+  it("실시간 주소를 만든다", () => {
+    const api = createApiClient({ baseUrl: "http://api/", storage: memoryStorage() });
+    expect(api.streamUrl()).toBe("http://api/api/v1/stream");
   });
 });

@@ -18,6 +18,20 @@ export interface Star {
   status: StarStatus;
 }
 
+/** 자해·자살 관련 글에 서버가 함께 보내는 도움 안내 */
+export interface SupportNotice {
+  message: string;
+  phone: string;
+}
+
+/** 별 생성 응답: 별 정보 + 필요할 때 도움 안내 */
+export interface CreatedStar extends Star {
+  support: SupportNotice | null;
+}
+
+/** 모더레이션 거절 사유 (400, 503 응답의 detail.reason) */
+export type RejectReason = "personal_info" | "blocked_word" | "unsafe" | "moderation_unavailable";
+
 export interface StarList {
   posts: Star[];
   total: number;

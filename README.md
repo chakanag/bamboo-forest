@@ -31,7 +31,8 @@
 ### 🛡️ 관리 및 제재 (Moderation)
 * **익명 토큰:** 가입 없이 기기마다 익명 토큰을 받습니다. 작성·공감·신고에 필요하고, 조회·공감·신고는 익명 ID당 한 번만 셉니다.
 * **신고:** 서로 다른 사람의 신고가 **50회**에 닿으면 **비노출(Blind)** 처리.
-* **속도 제한:** 토큰 발급(IP당), 작성(익명 ID·IP당), 공감·신고(익명 ID당) 횟수를 제한합니다.
+* **속도 제한:** 토큰 발급(IP당), 작성(익명 ID·IP당), 공감·신고(익명 ID당), 실시간 연결(IP당) 횟수를 제한합니다.
+* **글 검사:** 작성 시 전화번호·주민등록번호·이메일 같은 개인정보와 금칙어(`app/core/blocked_words.txt`, 기본은 비어 있음)를 막습니다. 거절되면 400과 `detail.code=CONTENT_REJECTED`, `detail.reason`이 옵니다. `MODERATION_PROVIDER=openai`로 바꾸면 OpenAI 모더레이션도 함께 씁니다(기본 꺼짐). 자해·자살을 암시하는 글은 막지 않고, 응답의 `support`로 자살예방상담전화 109 안내를 함께 돌려줍니다.
 
 ### 🔌 API 요약 (v1)
 | 메서드 | 경로 | 토큰 | 설명 |
@@ -44,8 +45,16 @@
 | POST | `/api/v1/posts/{id}/recommend` | 필요 | 공감 (1인 1회) |
 | POST | `/api/v1/posts/{id}/report` | 필요 | 신고 (1인 1회) |
 | GET | `/api/v1/posts/ranking/{views\|recs}` | - | 살아 있는 별 랭킹 |
+| GET | `/api/v1/stream` | - | 실시간 이벤트(SSE): `star.born`, `star.updated`, `star.permanent`, `star.blinded`, `star.faded`, `resync` |
 
 응답에는 서버가 계산한 `ttl_seconds`, `expires_at`, `score`, `brightness`(0~1)가 들어 있어 클라이언트는 보여주기만 하면 됩니다.
+
+### 📜 API 계약
+웹·iOS·Android가 함께 쓰는 계약은 `contracts/openapi.json`입니다. API를 바꾸면 `tests/test_openapi_contract.py`가 실패하고, 호환이 깨지는 변경(엔드포인트·필드 삭제, 타입 변경, 새 필수 값)을 알려줍니다. 의도한 변경이면 계약을 갱신해 함께 커밋합니다.
+```bash
+python scripts/openapi_contract.py          # 계약과 비교
+python scripts/openapi_contract.py --write  # 계약 갱신
+```
 
 ### 💾 영구 저장소
 * 기본은 로컬 SQLite 파일(`data/stars.db`)이라 외부 서비스 없이 돌아갑니다.

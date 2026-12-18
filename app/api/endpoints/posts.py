@@ -15,7 +15,13 @@ import redis.asyncio as redis
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from loguru import logger
 
-from app.api.deps import client_ip_hash, get_star_store, optional_anon, require_anon
+from app.api.deps import (
+    client_ip_hash,
+    get_blocklist_store,
+    get_star_store,
+    optional_anon,
+    require_anon,
+)
 from app.core.config import get_redis, get_settings
 from app.schemas.post import (
     ContentRejectedResponse,
@@ -31,6 +37,7 @@ from app.schemas.post import (
 from app.services import events
 from app.services import redis_service as rs
 from app.services.ai_service import AIService
+from app.services.blocklist_store import BlocklistStore
 from app.services.lifecycle import migrate_promoted, star_to_post
 from app.services.moderation import Moderator, get_moderator
 from app.services.rate_limit import Rule, enforce
@@ -74,6 +81,7 @@ async def create_post(
     ip_hash: str = Depends(client_ip_hash),
     redis_client: redis.Redis = Depends(get_redis),
     moderator: Moderator = Depends(get_moderator),
+    blocklist_store: BlocklistStore = Depends(get_blocklist_store),
 ):
     """
     새 별 만들기. 띄우기 전에 모더레이션을 거치고, AI 태깅은 백그라운드에서 처리됩니다.
@@ -86,7 +94,9 @@ async def create_post(
         Rule("post:ip", ip_hash, settings.rate_limit_post_ip_per_minute, 60),
     )
 
-    verdict = await moderator.check(post.content)
+    verdict = await moderator.check(
+        post.content, blocklist_store=blocklist_store, redis_client=redis_client
+    )
     if not verdict.allowed:
         status_code = (
             status.HTTP_503_SERVICE_UNAVAILABLE

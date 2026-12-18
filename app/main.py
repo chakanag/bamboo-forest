@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.deps import get_star_store
+from app.api.endpoints.admin import router as admin_router
 from app.api.endpoints.auth import router as auth_router
 from app.api.endpoints.posts import router as posts_router
 from app.core.config import get_settings, close_connections, logger
@@ -122,6 +123,7 @@ async def global_exception_handler(request, exc):
 app.include_router(auth_router)
 app.include_router(posts_router)
 app.include_router(stream_router)
+app.include_router(admin_router)
 
 
 # 헬스 체크 엔드포인트

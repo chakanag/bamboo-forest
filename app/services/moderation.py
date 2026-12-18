@@ -7,9 +7,12 @@
 검사 순서:
 1. 개인정보 패턴: 전화번호, 주민등록번호, 이메일. 익명 서비스에서 남의 연락처가
    퍼지는 것을 막습니다.
-2. 금칙어: 파일(한 줄에 하나)로 관리합니다. 띄어쓰기·기호를 끼워 넣어 피하는 것을
-   막으려고 비교 전에 공백과 기호를 지웁니다.
-3. (선택) OpenAI moderation API: MODERATION_PROVIDER=openai일 때만 호출합니다.
+2. 금칙어: 운영자가 관리자 화면에서 관리합니다(app/services/blocklist_store.py).
+   띄어쓰기·기호를 끼워 넣어 피하는 것을 막으려고 비교 전에 공백과 기호를 지웁니다.
+   목록은 프로세스 안에 캐시하고, 관리자가 바꾸면 Redis의 버전 값이 올라가 모든
+   API 프로세스가 다음 글을 검사할 때 다시 읽습니다.
+3. (선택) 분류 모델: MODERATION_PROVIDER로 고릅니다(기본 none). 로컬 LLM이나 경량
+   모델을 붙이는 방법은 app/services/moderation_providers.py에 있습니다.
 
 자해·자살 관련 글은 막지 않고 도움 기관 안내를 함께 돌려줍니다. 털어놓는 공간에서
 글을 막으면 오히려 혼자 남게 될 수 있기 때문입니다. 다만 방법을 알려주는 글
@@ -19,18 +22,20 @@
 """
 
 import re
+import time
 import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
-from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional, Sequence
 
 from loguru import logger
-from openai import AsyncOpenAI
 
 from app.core.config import Settings, get_settings
+from app.services.blocklist_store import BlocklistStore
+from app.services.moderation_providers import ModerationProvider, build_provider
 
-DEFAULT_BLOCKLIST_PATH = Path(__file__).resolve().parent.parent / "core" / "blocked_words.txt"
+# 관리자가 금칙어를 바꿀 때마다 1씩 올리는 Redis 키
+BLOCKLIST_VERSION_KEY = "moderation:blocklist:version"
 
 # 거절 사유 코드 (클라이언트가 문구를 고를 때 씁니다)
 REASON_PERSONAL_INFO = "personal_info"
@@ -52,10 +57,10 @@ SUPPORT_MESSAGE = (
 )
 SUPPORT_PHONE = "109"
 
-# OpenAI가 self-harm 계열로 분류하면 안내를 붙입니다 (instructions는 거절).
+# 분류 모델이 self-harm 계열로 분류하면 안내를 붙입니다 (instructions는 거절).
 SUPPORT_CATEGORIES = {"self-harm", "self-harm/intent"}
 
-# OpenAI 모듈 없이도 안내를 띄울 수 있도록 가벼운 키워드 (공백 제거 후 비교)
+# 분류 모델 없이도 안내를 띄울 수 있도록 가벼운 키워드 (공백 제거 후 비교)
 SUPPORT_KEYWORDS = (
     "죽고싶",
     "죽고싶다",
@@ -104,25 +109,6 @@ class ModerationResult:
         return REASON_MESSAGES.get(self.reason) if self.reason else None
 
 
-def load_blocklist(path: Optional[str]) -> tuple[str, ...]:
-    """금칙어 파일을 읽어 정규화한 목록을 돌려줍니다. 파일이 없으면 빈 목록입니다."""
-    file = Path(path) if path else DEFAULT_BLOCKLIST_PATH
-    try:
-        lines = file.read_text(encoding="utf-8").splitlines()
-    except FileNotFoundError:
-        logger.warning(f"금칙어 파일이 없어 금칙어 검사를 건너뜁니다: {file}")
-        return ()
-    words = []
-    for line in lines:
-        line = line.split("#", 1)[0].strip()
-        if not line:
-            continue
-        word = normalize(line)
-        if word and word not in words:
-            words.append(word)
-    return tuple(words)
-
-
 def find_personal_info(text: str) -> bool:
     return bool(_PHONE.search(text) or _RRN.search(text) or _EMAIL.search(text))
 
@@ -131,80 +117,104 @@ def needs_support(normalized: str) -> bool:
     return any(k in normalized for k in SUPPORT_KEYWORDS)
 
 
-def openai_category_names(categories: object) -> set[str]:
-    """OpenAI 응답의 categories에서 걸린 카테고리 이름(슬래시 표기)만 모읍니다."""
-    if hasattr(categories, "model_dump"):
-        data = categories.model_dump(by_alias=True)
-    elif isinstance(categories, dict):
-        data = categories
-    else:
-        return set()
-    names = set()
-    for key, flagged in data.items():
-        if flagged:
-            # 파이썬 필드 이름(self_harm_intent)도 슬래시 표기(self-harm/intent)로 맞춥니다.
-            names.add(_alias(key))
-    return names
+class BlocklistUnavailable(Exception):
+    """금칙어 목록을 한 번도 읽지 못했습니다."""
 
 
-_ALIASES = {
-    "harassment_threatening": "harassment/threatening",
-    "hate_threatening": "hate/threatening",
-    "illicit_violent": "illicit/violent",
-    "self_harm": "self-harm",
-    "self_harm_instructions": "self-harm/instructions",
-    "self_harm_intent": "self-harm/intent",
-    "sexual_minors": "sexual/minors",
-    "violence_graphic": "violence/graphic",
-}
+class BlocklistCache:
+    """
+    금칙어 목록 캐시 (프로세스당 하나)
+
+    글을 검사할 때마다 Redis에서 버전 값 하나만 읽고, 버전이 바뀌었거나
+    refresh_seconds가 지났을 때만 저장소에서 다시 읽습니다. 저장소를 읽지 못하면
+    마지막으로 읽은 목록을 계속 씁니다.
+    """
+
+    def __init__(self, refresh_seconds: int, clock: Callable[[], float] = time.monotonic):
+        self.refresh_seconds = refresh_seconds
+        self._clock = clock
+        self._words: Optional[tuple[str, ...]] = None
+        self._version: Optional[str] = None
+        self._loaded_at = 0.0
+
+    def invalidate(self) -> None:
+        self._words = None
+
+    async def get(self, store: BlocklistStore, redis_client) -> tuple[str, ...]:
+        version = self._version
+        try:
+            version = await redis_client.get(BLOCKLIST_VERSION_KEY)
+        except Exception as e:
+            logger.warning(f"금칙어 버전을 읽지 못했습니다: {type(e).__name__}")
+        fresh = (
+            self._words is not None
+            and version == self._version
+            and self._clock() - self._loaded_at < self.refresh_seconds
+        )
+        if fresh:
+            return self._words
+        try:
+            stored = await store.active_words()
+        except Exception as e:
+            logger.error(f"금칙어 목록을 읽지 못했습니다: {type(e).__name__}")
+            if self._words is None:
+                raise BlocklistUnavailable() from e
+            return self._words
+        words = tuple(dict.fromkeys(w for w in (normalize(x) for x in stored) if w))
+        self._words, self._version, self._loaded_at = words, version, self._clock()
+        return words
 
 
-def _alias(key: str) -> str:
-    return _ALIASES.get(key, key)
+async def bump_blocklist_version(redis_client) -> None:
+    """금칙어가 바뀌었다고 모든 API 프로세스에 알립니다."""
+    await redis_client.incr(BLOCKLIST_VERSION_KEY)
+
+
+_UNSET = object()
 
 
 class Moderator:
     """별 내용 검사기. 프로세스당 하나를 만들어 씁니다."""
 
-    def __init__(self, settings: Settings, client: Optional[AsyncOpenAI] = None):
+    def __init__(self, settings: Settings, provider=_UNSET):
         self.settings = settings
-        self.blocklist = load_blocklist(settings.moderation_blocklist_path)
+        self.provider: Optional[ModerationProvider] = (
+            build_provider(settings) if provider is _UNSET else provider
+        )
         self.block_categories = {
             c.strip() for c in settings.moderation_block_categories.split(",") if c.strip()
         }
-        self._client = client
+        self.blocklist = BlocklistCache(settings.moderation_blocklist_refresh_seconds)
 
-    @property
-    def client(self) -> AsyncOpenAI:
-        if self._client is None:
-            self._client = AsyncOpenAI(api_key=self.settings.openai_api_key)
-        return self._client
-
-    def check_local(self, text: str) -> ModerationResult:
-        """비용 없는 로컬 검사: 개인정보, 금칙어, 도움 안내 키워드"""
+    def check_local(self, text: str, blocklist: Sequence[str] = ()) -> ModerationResult:
+        """비용 없는 서버 안 검사: 개인정보, 금칙어(정규화된 목록), 도움 안내 키워드"""
         if self.settings.moderation_block_personal_info and find_personal_info(text):
             return ModerationResult(False, REASON_PERSONAL_INFO)
         normalized = normalize(text)
-        if any(word in normalized for word in self.blocklist):
+        if any(word in normalized for word in blocklist):
             return ModerationResult(False, REASON_BLOCKED_WORD)
         support = SupportNotice() if needs_support(normalized) else None
         return ModerationResult(True, support=support)
 
-    async def check(self, text: str) -> ModerationResult:
+    async def check(
+        self, text: str, *, blocklist_store: BlocklistStore, redis_client
+    ) -> ModerationResult:
         """별을 띄워도 되는지 검사합니다."""
-        local = self.check_local(text)
-        if not local.allowed or self.settings.moderation_provider != "openai":
+        try:
+            words = await self.blocklist.get(blocklist_store, redis_client)
+        except BlocklistUnavailable:
+            if self.settings.moderation_fail_closed:
+                return ModerationResult(False, REASON_UNAVAILABLE)
+            words = ()
+
+        local = self.check_local(text, words)
+        if not local.allowed or self.provider is None:
             return local
 
         try:
-            response = await self.client.moderations.create(
-                model=self.settings.moderation_openai_model, input=text
-            )
-            flagged = set()
-            for result in response.results:
-                flagged |= openai_category_names(result.categories)
+            flagged = await self.provider.classify(text)
         except Exception as e:
-            logger.error(f"OpenAI 모더레이션 호출 실패: {type(e).__name__}")
+            logger.error(f"분류 모델({self.provider.name}) 호출 실패: {type(e).__name__}")
             if self.settings.moderation_fail_closed:
                 return ModerationResult(False, REASON_UNAVAILABLE)
             return local

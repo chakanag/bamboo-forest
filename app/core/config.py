@@ -7,6 +7,7 @@
 from functools import lru_cache
 from typing import Literal, Optional
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 import redis.asyncio as redis
 from supabase import create_client
@@ -83,21 +84,44 @@ class Settings(BaseSettings):
     rate_limit_reaction_per_minute: int = 60  # 익명 ID당 공감·신고
 
     # 글 모더레이션 (별을 띄우기 전에 검사)
-    # local: 개인정보 패턴 + 금칙어 파일만 검사 (비용 없음)
-    # openai: local 검사 뒤 OpenAI moderation API도 호출 (OPENAI_API_KEY 필요)
-    moderation_provider: Literal["local", "openai"] = "local"
-    moderation_openai_model: str = "omni-moderation-latest"
-    # OpenAI 호출이 실패하면 True: 거절, False: local 검사만 통과하면 허용
+    # 개인정보 패턴과 금칙어(관리자 화면에서 관리) 검사는 항상 서버 안에서 합니다(비용 없음).
+    # 그 뒤에 쓸 분류 모델을 고릅니다.
+    # none: 분류 모델 없음 (기본)
+    # http: 직접 띄운 분류 서버(로컬 LLM, 경량 모델 등)를 부릅니다. 계약은
+    #       app/services/moderation_providers.py 참고
+    moderation_provider: Literal["none", "http"] = "none"
+    moderation_http_url: Optional[str] = None
+    moderation_http_token: Optional[str] = None  # 분류 서버가 요구할 때만 (Bearer)
+    moderation_http_timeout: float = 3.0
+    # 분류 모델 호출이 실패하면 True: 거절, False: 서버 안 검사만 통과하면 허용
     moderation_fail_closed: bool = False
-    # 이 OpenAI 카테고리에 걸리면 거절 (쉼표로 구분, OpenAI 표기 그대로)
+    # 이 카테고리에 걸리면 거절 (쉼표로 구분)
     moderation_block_categories: str = (
         "sexual,sexual/minors,hate,hate/threatening,harassment/threatening,"
         "violence/graphic,self-harm/instructions,illicit/violent"
     )
-    # 금칙어 파일 (한 줄에 하나, #은 주석). 비워 두면 기본 파일을 씁니다.
-    moderation_blocklist_path: Optional[str] = None
     # 개인정보(전화번호·주민등록번호·이메일) 패턴 차단
     moderation_block_personal_info: bool = True
+    # 금칙어 목록을 저장소에서 다시 읽는 최대 간격(초). 관리자가 바꾸면 바로 다시 읽습니다.
+    moderation_blocklist_refresh_seconds: int = 300
+
+    @field_validator("moderation_provider", mode="before")
+    @classmethod
+    def _legacy_provider(cls, value):
+        # 예전 설정값: local은 지금의 none과 같습니다.
+        if isinstance(value, str) and value.strip().lower() == "local":
+            return "none"
+        if isinstance(value, str) and value.strip().lower() == "openai":
+            raise ValueError(
+                "OpenAI 글 검사는 빠졌어요. MODERATION_PROVIDER를 none 또는 http로 바꿔 주세요."
+            )
+        return value
+
+    # 관리자 (금칙어 관리)
+    # 비워 두거나 12자보다 짧으면 관리자 기능이 꺼집니다. 운영에서는 길고 임의인 값을 넣으세요.
+    admin_password: Optional[str] = None
+    admin_session_ttl: int = 43200  # 관리자 세션 12시간
+    rate_limit_admin_login_per_hour: int = 10  # IP당 관리자 로그인 시도
 
     # 실시간 갱신 (SSE)
     sse_heartbeat_seconds: int = 15  # 연결 유지용 빈 메시지 간격

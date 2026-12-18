@@ -18,6 +18,10 @@ npm run dev                              # http://localhost:3000
 
 API의 `ALLOWED_ORIGINS`에 웹 주소(`http://localhost:3000`)가 들어 있어야 브라우저가 API를 부를 수 있어요(기본값에 들어 있음).
 
+## 관리자 화면
+
+API 서버 `.env`에 `ADMIN_PASSWORD`(12자 이상)를 넣고 켠 뒤 `http://localhost:3000/admin`에서 그 비밀번호로 로그인합니다. 로그인할 때 적은 이름이 금칙어 변경 이력에 남아요. 비밀번호를 바꾸면 로그인해 있던 세션은 모두 끝납니다.
+
 ## 확인
 
 ```bash
@@ -38,6 +42,8 @@ npm run build
 | `src/components/universe/scene.ts` | PixiJS 별 우주. 끌어서 둘러보기, 반짝임, 태어나고 사라지는 애니메이션 |
 | `src/components/StarPanel.tsx` | 별 상세, 공감, 신고, 링크 공유 |
 | `src/components/Composer.tsx` | 별 띄우기 (200자) |
+| `src/app/admin/page.tsx`, `src/components/admin/AdminClient.tsx` | 관리자 화면(`/admin`): 로그인, 금칙어 추가·검색·수정·켜기/끄기·삭제, 변경 이력. 검색엔진에 노출하지 않음 |
+| `src/lib/admin.ts` | 관리자 API 클라이언트. 관리자 세션 토큰만 `sessionStorage`에 두고(비밀번호는 저장 안 함), 401이면 버리고 다시 로그인 |
 | `src/app/star/[id]` | 별 공유 링크. 미리보기 제목을 서버에서 채우고, 우주에서 그 별을 열어 둠 |
 
 ## 흐름

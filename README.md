@@ -32,7 +32,9 @@
 * **익명 토큰:** 가입 없이 기기마다 익명 토큰을 받습니다. 작성·공감·신고에 필요하고, 조회·공감·신고는 익명 ID당 한 번만 셉니다.
 * **신고:** 서로 다른 사람의 신고가 **50회**에 닿으면 **비노출(Blind)** 처리.
 * **속도 제한:** 토큰 발급(IP당), 작성(익명 ID·IP당), 공감·신고(익명 ID당), 실시간 연결(IP당) 횟수를 제한합니다.
-* **글 검사:** 작성 시 전화번호·주민등록번호·이메일 같은 개인정보와 금칙어(`app/core/blocked_words.txt`, 기본은 비어 있음)를 막습니다. 거절되면 400과 `detail.code=CONTENT_REJECTED`, `detail.reason`이 옵니다. `MODERATION_PROVIDER=openai`로 바꾸면 OpenAI 모더레이션도 함께 씁니다(기본 꺼짐). 자해·자살을 암시하는 글은 막지 않고, 응답의 `support`로 자살예방상담전화 109 안내를 함께 돌려줍니다.
+* **글 검사:** 작성 시 전화번호·주민등록번호·이메일 같은 개인정보와 금칙어를 막습니다. 거절되면 400과 `detail.code=CONTENT_REJECTED`, `detail.reason`이 옵니다. 자해·자살을 암시하는 글은 막지 않고, 응답의 `support`로 자살예방상담전화 109 안내를 함께 돌려줍니다.
+* **금칙어 관리:** 운영자가 웹 `/admin`에서 금칙어를 추가·수정·켜기/끄기·삭제하고 변경 이력을 봅니다. 서버에 `ADMIN_PASSWORD`(12자 이상)를 넣어야 켜집니다. 금칙어는 영구 저장소(SQLite 또는 Supabase, `supabase/migrations/0002_blocked_words.sql`)에 있고, 바꾸면 다음 글부터 바로 적용됩니다. API는 `/api/v1/admin/*`입니다.
+* **분류 모델(선택):** `MODERATION_PROVIDER=http`로 직접 띄운 분류 서버(로컬 LLM, 경량 모델)를 붙일 수 있습니다(기본 꺼짐, 외부 유료 API 없음). 계약은 `app/services/moderation_providers.py`에 있습니다.
 
 ### 🔌 API 요약 (v1)
 | 메서드 | 경로 | 토큰 | 설명 |
@@ -46,6 +48,10 @@
 | POST | `/api/v1/posts/{id}/report` | 필요 | 신고 (1인 1회) |
 | GET | `/api/v1/posts/ranking/{views\|recs}` | - | 살아 있는 별 랭킹 |
 | GET | `/api/v1/stream` | - | 실시간 이벤트(SSE): `star.born`, `star.updated`, `star.permanent`, `star.blinded`, `star.faded`, `resync` |
+| POST | `/api/v1/admin/session` | - | 관리자 로그인 (`password`, `name`). 관리자 세션 토큰 발급 |
+| GET·POST | `/api/v1/admin/blocked-words` | 관리자 | 금칙어 목록(`q`, `active`)·추가 |
+| PATCH·DELETE | `/api/v1/admin/blocked-words/{id}` | 관리자 | 금칙어 수정·켜기/끄기·삭제 |
+| GET | `/api/v1/admin/blocked-words/history` | 관리자 | 금칙어 변경 이력 |
 
 응답에는 서버가 계산한 `ttl_seconds`, `expires_at`, `score`, `brightness`(0~1)가 들어 있어 클라이언트는 보여주기만 하면 됩니다.
 

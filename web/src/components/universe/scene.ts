@@ -15,12 +15,12 @@ import {
   starAlpha,
   starPosition,
   starRadius,
+  worldScale,
 } from "@/lib/stars";
 import type { LiveStar } from "@/lib/types";
 
-/** 우주는 화면보다 넓어서 끌어서 둘러볼 수 있습니다. */
-const WORLD_SCALE = 1.5;
-const DUST_COUNT = 260;
+/** 별이 많아지면 우주가 화면보다 넓어져 끌어서 둘러볼 수 있습니다(worldScale). */
+const DUST_PER_SCREEN = 120; // 화면 하나 넓이당 배경 먼지 수
 const MIN_HIT_RADIUS = 16; // 손가락으로도 누르기 쉽게
 
 const COLOR_ACTIVE = 0xd6e6ff;
@@ -74,6 +74,7 @@ export class UniverseScene {
   private drag: { x: number; y: number; wx: number; wy: number; moved: boolean } | null = null;
   private suppressTap = false;
   private destroyed = false;
+  private scale = 1;
 
   private constructor(app: Application, callbacks: SceneCallbacks, reducedMotion: boolean) {
     this.app = app;
@@ -99,11 +100,11 @@ export class UniverseScene {
   }
 
   private get worldW() {
-    return this.app.screen.width * WORLD_SCALE;
+    return this.app.screen.width * this.scale;
   }
 
   private get worldH() {
-    return this.app.screen.height * WORLD_SCALE;
+    return this.app.screen.height * this.scale;
   }
 
   private setup() {
@@ -153,7 +154,8 @@ export class UniverseScene {
     const h = this.worldH;
     this.dust.clear();
     const rand = seededRandom(42);
-    for (let i = 0; i < DUST_COUNT; i++) {
+    const dustCount = Math.round(DUST_PER_SCREEN * this.scale * this.scale);
+    for (let i = 0; i < dustCount; i++) {
       this.dust
         .circle(rand() * w, rand() * h, rand() < 0.9 ? 0.6 : 1.1)
         .fill({ color: 0xffffff, alpha: 0.15 + rand() * 0.35 });
@@ -239,6 +241,18 @@ export class UniverseScene {
     const now = performance.now();
     for (const [id, node] of this.nodes) {
       if (!seen.has(id) && node.dying === null) node.dying = now;
+    }
+    const nextScale = worldScale(stars.length);
+    if (nextScale !== this.scale) {
+      // 넓이가 바뀌면 지금 보던 가운데를 유지한 채 다시 배치합니다.
+      const cx = (this.app.screen.width / 2 - this.world.x) / this.worldW;
+      const cy = (this.app.screen.height / 2 - this.world.y) / this.worldH;
+      this.scale = nextScale;
+      this.layout();
+      this.setWorldPosition(
+        this.app.screen.width / 2 - cx * this.worldW,
+        this.app.screen.height / 2 - cy * this.worldH,
+      );
     }
     this.firstSync = false;
     this.drawConstellations();

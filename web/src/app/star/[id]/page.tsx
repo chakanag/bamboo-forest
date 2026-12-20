@@ -1,45 +1,58 @@
 import type { Metadata } from "next";
+import { cache } from "react";
 
+import GoneStar from "@/components/GoneStar";
 import HomeClient from "@/components/HomeClient";
-import { API_URL } from "@/lib/api";
+import { lookupStar } from "@/lib/server";
 import { APP_NAME, APP_TAGLINE } from "@/lib/site";
-import type { Star } from "@/lib/types";
+import { excerpt, formatRemaining } from "@/lib/stars";
 
 interface Props {
   params: Promise<{ id: string }>;
 }
 
-/** 공유 링크 미리보기용으로 별 내용을 읽습니다. 토큰 없이 읽어서 조회수에는 들어가지 않아요. */
-async function fetchStar(id: string): Promise<Star | null> {
-  const base = (process.env.API_URL_SERVER || API_URL).replace(/\/+$/, "");
-  try {
-    const res = await fetch(`${base}/api/v1/posts/${encodeURIComponent(id)}`, {
-      cache: "no-store",
-      signal: AbortSignal.timeout(2000),
-    });
-    return res.ok ? ((await res.json()) as Star) : null;
-  } catch {
-    return null;
-  }
-}
+// 미리보기 제목(generateMetadata)과 화면이 한 요청 안에서 별을 두 번 읽지 않게 합니다.
+const lookupOnce = cache(lookupStar);
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
-  const star = await fetchStar(id);
-  if (!star || star.status === "blinded") {
-    return { title: `별 하나 · ${APP_NAME}`, description: APP_TAGLINE };
+  const found = await lookupOnce(id);
+  const base: Metadata = {
+    robots: { index: false },
+    twitter: { card: "summary_large_image" },
+  };
+
+  if (found.kind === "gone") {
+    const title = "이 별은 사라졌어요";
+    return {
+      ...base,
+      title: `${title} · ${APP_NAME}`,
+      description: APP_TAGLINE,
+      openGraph: { title, description: APP_TAGLINE },
+    };
   }
-  const text = star.content.length > 60 ? `${star.content.slice(0, 60)}…` : star.content;
-  const kind = star.status === "permanent" ? "영원히 남은 별" : "사라지기 전에 봐 주세요";
+  if (found.kind === "unknown" || found.star.status === "blinded") {
+    return { ...base, title: `별 하나 · ${APP_NAME}`, description: APP_TAGLINE };
+  }
+
+  const { star } = found;
+  const text = excerpt(star.content, 60);
+  const kind =
+    star.status === "permanent"
+      ? "영원히 남은 별"
+      : `사라지기 전에 봐 주세요 · ${formatRemaining(star.ttl_seconds)} 남음`;
   return {
+    ...base,
     title: `${text} · ${APP_NAME}`,
     description: kind,
-    openGraph: { title: text, description: kind },
-    robots: { index: false },
+    openGraph: { title: text, description: kind, type: "article" },
   };
 }
 
 export default async function StarPage({ params }: Props) {
   const { id } = await params;
+  const found = await lookupOnce(id);
+  // 사라진 별 링크는 컨셉을 보여 주는 안내 페이지로 받습니다.
+  if (found.kind === "gone") return <GoneStar />;
   return <HomeClient initialStarId={id} />;
 }

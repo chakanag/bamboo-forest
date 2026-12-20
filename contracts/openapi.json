@@ -71,6 +71,26 @@
         "title": "AdminSessionResponse",
         "type": "object"
       },
+      "AnonTokenRequest": {
+        "description": "익명 토큰 발급 요청 (본문은 선택)\n\n서버에서 사람 확인이 켜져 있으면 Turnstile 위젯이 준 응답 토큰을 담아 보냅니다.",
+        "properties": {
+          "turnstile_token": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Cloudflare Turnstile 응답 토큰 (사람 확인이 켜졌을 때)",
+            "title": "Turnstile Token"
+          }
+        },
+        "title": "AnonTokenRequest",
+        "type": "object"
+      },
       "AnonTokenResponse": {
         "description": "익명 토큰 발급 응답\n\n클라이언트는 token을 기기에 저장해 두고 요청마다\n`Authorization: Bearer <token>` 헤더로 보냅니다.",
         "properties": {
@@ -422,6 +442,51 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HumanCheckDetail": {
+        "description": "사람 확인이 필요하거나 실패했을 때 (403)",
+        "properties": {
+          "code": {
+            "const": "HUMAN_CHECK_REQUIRED",
+            "default": "HUMAN_CHECK_REQUIRED",
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "description": "사용자에게 보여줄 문구",
+            "title": "Message",
+            "type": "string"
+          },
+          "provider": {
+            "const": "turnstile",
+            "default": "turnstile",
+            "title": "Provider",
+            "type": "string"
+          },
+          "site_key": {
+            "description": "위젯을 띄울 때 쓰는 공개 사이트 키",
+            "title": "Site Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "site_key",
+          "message"
+        ],
+        "title": "HumanCheckDetail",
+        "type": "object"
+      },
+      "HumanCheckRequiredResponse": {
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/HumanCheckDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "HumanCheckRequiredResponse",
         "type": "object"
       },
       "PostCreate": {
@@ -1368,6 +1433,23 @@
       "post": {
         "description": "익명 토큰 발급. 기기에 저장해 두고 Authorization: Bearer 헤더로 보내세요.",
         "operationId": "create_anonymous_token_api_v1_auth_anonymous_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AnonTokenRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "content": {
@@ -1378,6 +1460,29 @@
               }
             },
             "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HumanCheckRequiredResponse"
+                }
+              }
+            },
+            "description": "사람 확인이 필요하거나 실패함"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "사람 확인 서버에 닿지 못함"
           }
         },
         "summary": "Create Anonymous Token",

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useState } from "react";
 
 import { APP_NAME, APP_TAGLINE } from "@/lib/site";
@@ -49,6 +50,9 @@ export default function HomeClient({ initialStarId }: Props) {
           <p className="muted tagline">{APP_TAGLINE}</p>
         </div>
         <div className="topbar-actions">
+          <Link className="button" href="/constellation">
+            별자리
+          </Link>
           <button
             onClick={() => setView(view === "universe" ? "list" : "universe")}
             aria-pressed={view === "list"}

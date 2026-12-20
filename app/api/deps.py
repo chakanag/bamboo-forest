@@ -1,5 +1,5 @@
 """
-API 공통 의존성: 익명 사용자, 클라이언트 IP, 영원히 남는 별 저장소
+API 공통 의존성: 익명 사용자, 관리자, 클라이언트 IP, 영원히 남는 별 저장소, 금칙어 저장소
 """
 
 from typing import Optional
@@ -7,8 +7,10 @@ from typing import Optional
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from app.core.admin import AdminSession, admin_enabled, verify_admin_token
 from app.core.anon import hash_ip, verify_token
 from app.core.config import get_settings
+from app.services.blocklist_store import BlocklistStore, build_blocklist_store
 from app.services.star_store import StarStore, build_star_store
 
 _bearer = HTTPBearer(
@@ -16,7 +18,14 @@ _bearer = HTTPBearer(
     description="POST /api/v1/auth/anonymous 로 받은 익명 토큰",
 )
 
+_admin_bearer = HTTPBearer(
+    auto_error=False,
+    scheme_name="AdminBearer",
+    description="POST /api/v1/admin/session 으로 받은 관리자 세션 토큰",
+)
+
 _star_store: Optional[StarStore] = None
+_blocklist_store: Optional[BlocklistStore] = None
 
 
 def get_star_store() -> StarStore:
@@ -25,6 +34,33 @@ def get_star_store() -> StarStore:
     if _star_store is None:
         _star_store = build_star_store(get_settings())
     return _star_store
+
+
+def get_blocklist_store() -> BlocklistStore:
+    """금칙어 저장소 (프로세스당 하나)"""
+    global _blocklist_store
+    if _blocklist_store is None:
+        _blocklist_store = build_blocklist_store(get_settings())
+    return _blocklist_store
+
+
+async def require_admin(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(_admin_bearer),
+) -> AdminSession:
+    """관리자 세션이 꼭 필요한 요청. 관리자 기능이 꺼져 있으면 503입니다."""
+    if not admin_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="관리자 기능이 꺼져 있어요. 서버에 ADMIN_PASSWORD를 설정해 주세요.",
+        )
+    session = verify_admin_token(credentials.credentials if credentials else None)
+    if session is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="관리자 로그인이 필요해요.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return session
 
 
 async def optional_anon(

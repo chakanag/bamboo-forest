@@ -4,8 +4,9 @@
 - 실제 Redis 대신 fakeredis(Lua 지원)를 테스트마다 새로 만들어 주입합니다.
   → 로컬에 Redis를 띄우지 않아도 되고, 테스트끼리 데이터가 섞이지 않습니다.
 - OpenAI 클라이언트는 가짜로 바꿔서 실제 API를 호출하지 않습니다 (비용·네트워크 없음).
-- 글 모더레이션은 비용 없는 local 검사만 씁니다 (OpenAI moderation은 가짜로 따로 시험).
-- 영원히 남는 별 저장소는 테스트마다 새 메모리 SQLite를 씁니다 (Supabase 없음).
+- 글 모더레이션은 서버 안 검사만 씁니다 (분류 모델은 가짜로 따로 시험).
+- 영원히 남는 별 저장소와 금칙어 저장소는 테스트마다 새 메모리 SQLite를 씁니다 (Supabase 없음).
+- 관리자 비밀번호는 테스트용 값으로 고정합니다 (ADMIN_PASSWORD).
 - 비즈니스 설정값은 .env와 상관없이 고정합니다. 속도 제한은 크게 열어 두고,
   속도 제한 테스트에서만 낮춥니다.
 """
@@ -34,8 +35,10 @@ _TEST_ENV = {
     "RATE_LIMIT_POST_IP_PER_MINUTE": "100000",
     "RATE_LIMIT_REACTION_PER_MINUTE": "100000",
     "RATE_LIMIT_STREAM_PER_MINUTE": "100000",
-    "MODERATION_PROVIDER": "local",
-    "MODERATION_BLOCKLIST_PATH": "",
+    "MODERATION_PROVIDER": "none",
+    "ADMIN_PASSWORD": "test-admin-password",
+    "ADMIN_SESSION_TTL": "43200",
+    "RATE_LIMIT_ADMIN_LOGIN_PER_HOUR": "100000",
     "MODERATION_FAIL_CLOSED": "false",
     "SSE_HEARTBEAT_SECONDS": "15",
     "LOG_LEVEL": "WARNING",
@@ -48,10 +51,14 @@ import fakeredis  # noqa: E402
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.api.deps import get_star_store  # noqa: E402
+from app.api.deps import get_blocklist_store, get_star_store  # noqa: E402
 from app.core.config import get_redis  # noqa: E402
 from app.main import app  # noqa: E402
+from app.services.blocklist_store import SqliteBlocklistStore  # noqa: E402
+from app.services.moderation import get_moderator  # noqa: E402
 from app.services.star_store import SqliteStarStore  # noqa: E402
+
+ADMIN_PASSWORD = _TEST_ENV["ADMIN_PASSWORD"]
 
 FAKE_AI_REPLY = '["일상", "감성"]'
 
@@ -111,7 +118,23 @@ def star_store():
 
 
 @pytest.fixture
-def client(fake_server, star_store):
+def blocklist_store():
+    """테스트마다 비어 있는 금칙어 저장소 (메모리 SQLite)"""
+    store = SqliteBlocklistStore(":memory:")
+    yield store
+    store.close()
+
+
+@pytest.fixture(autouse=True)
+def fresh_moderator():
+    """검사기(금칙어 캐시 포함)는 프로세스당 하나라서 테스트마다 새로 만듭니다."""
+    get_moderator.cache_clear()
+    yield
+    get_moderator.cache_clear()
+
+
+@pytest.fixture
+def client(fake_server, star_store, blocklist_store):
     # TestClient는 요청마다 이벤트 루프가 달라질 수 있어, 요청마다 같은 가짜 서버에
     # 붙는 새 클라이언트를 만들어 줍니다 (실제 앱의 연결 풀과 같은 역할).
     async def _override_get_redis():
@@ -119,6 +142,7 @@ def client(fake_server, star_store):
 
     app.dependency_overrides[get_redis] = _override_get_redis
     app.dependency_overrides[get_star_store] = lambda: star_store
+    app.dependency_overrides[get_blocklist_store] = lambda: blocklist_store
     # lifespan(정리 작업 루프)은 띄우지 않습니다: with 블록 없이 사용
     test_client = TestClient(app)
     yield test_client
@@ -141,3 +165,13 @@ def new_user(client):
 def auth(new_user):
     """테스트 기본 익명 사용자 한 명의 헤더"""
     return new_user()
+
+
+@pytest.fixture
+def admin(client):
+    """관리자로 로그인해 Authorization 헤더를 돌려줍니다."""
+    response = client.post(
+        "/api/v1/admin/session", json={"password": ADMIN_PASSWORD, "name": "운영자"}
+    )
+    assert response.status_code == 201, response.text
+    return {"Authorization": f"Bearer {response.json()['token']}"}

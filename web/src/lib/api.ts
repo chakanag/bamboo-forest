@@ -4,7 +4,10 @@
  * - 읽기(목록·상세)는 토큰 없이 됩니다. 토큰이 있으면 상세 조회가 1인 1회 조회로 셉니다.
  * - 쓰기·공감·신고는 익명 토큰이 필요해서, 없으면 먼저 받아 기기에 저장합니다.
  * - 저장된 토큰이 서버에서 거절되면(서버 키가 바뀐 경우 등) 버리고 새로 받아 한 번 다시 시도합니다.
+ * - 서버가 토큰을 줄 때 사람 확인을 요구하면(403 HUMAN_CHECK_REQUIRED) 사람 확인을 거쳐 다시 요청합니다.
  */
+
+import { createTurnstileCheck, HumanCheckError, type HumanCheck } from "./humanCheck";
 
 import type {
   AnonToken,
@@ -34,6 +37,10 @@ export class ApiError extends Error {
     readonly retryAfter: number | null = null,
     /** 모더레이션으로 거절됐을 때 사유 */
     readonly reason: RejectReason | null = null,
+    /** 서버가 detail.code로 알려 준 오류 종류 (HUMAN_CHECK_REQUIRED 등) */
+    readonly code: string | null = null,
+    /** 사람 확인이 필요할 때 위젯을 띄울 사이트 키 */
+    readonly siteKey: string | null = null,
   ) {
     super(message);
     this.name = "ApiError";
@@ -44,6 +51,8 @@ export interface ApiClientOptions {
   baseUrl: string;
   storage?: TokenStorage | null;
   fetch?: typeof fetch;
+  /** 서버가 사람 확인을 요구할 때 응답 토큰을 받아 오는 함수 (없으면 확인 없이 실패) */
+  humanCheck?: HumanCheck | null;
 }
 
 /** FastAPI 에러 본문에서 사람이 읽을 메시지를 꺼냅니다. */
@@ -66,6 +75,18 @@ export function errorMessage(body: unknown, status: number): string {
   return "요청을 처리하지 못했어요.";
 }
 
+/** detail이 객체이면 code와 site_key를 꺼냅니다. */
+export function detailFields(body: unknown): { code: string | null; siteKey: string | null } {
+  if (!body || typeof body !== "object") return { code: null, siteKey: null };
+  const detail = (body as Record<string, unknown>).detail;
+  if (!detail || typeof detail !== "object" || Array.isArray(detail)) return { code: null, siteKey: null };
+  const d = detail as Record<string, unknown>;
+  return {
+    code: typeof d.code === "string" ? d.code : null,
+    siteKey: typeof d.site_key === "string" && d.site_key ? d.site_key : null,
+  };
+}
+
 /** 모더레이션 거절 응답이면 사유를 꺼냅니다. */
 export function rejectReason(body: unknown): RejectReason | null {
   if (!body || typeof body !== "object") return null;
@@ -77,7 +98,12 @@ export function rejectReason(body: unknown): RejectReason | null {
     : null;
 }
 
-export function createApiClient({ baseUrl, storage = null, fetch: fetchImpl }: ApiClientOptions) {
+export function createApiClient({
+  baseUrl,
+  storage = null,
+  fetch: fetchImpl,
+  humanCheck = null,
+}: ApiClientOptions) {
   const root = baseUrl.replace(/\/+$/, "");
   const doFetch: typeof fetch = fetchImpl ?? ((...args) => globalThis.fetch(...args));
   let memoryToken: string | null = null;
@@ -125,11 +151,14 @@ export function createApiClient({ baseUrl, storage = null, fetch: fetchImpl }: A
     }
     if (!res.ok) {
       const retry = Number(res.headers.get("Retry-After"));
+      const { code, siteKey } = detailFields(body);
       throw new ApiError(
         errorMessage(body, res.status),
         res.status,
         Number.isFinite(retry) && retry > 0 ? retry : null,
         rejectReason(body),
+        code,
+        siteKey,
       );
     }
     return body as T;
@@ -141,10 +170,53 @@ export function createApiClient({ baseUrl, storage = null, fetch: fetchImpl }: A
     if (existing) return existing;
     if (!pending) {
       pending = (async () => {
-        const res = await raw("/api/v1/auth/anonymous", { method: "POST" }, null);
-        const { token } = await parse<AnonToken>(res);
-        writeToken(token);
-        return token;
+        const issue = async (turnstileToken?: string) =>
+          parse<AnonToken>(
+            await raw(
+              "/api/v1/auth/anonymous",
+              turnstileToken
+                ? { method: "POST", body: JSON.stringify({ turnstile_token: turnstileToken }) }
+                : { method: "POST" },
+              null,
+            ),
+          );
+        let issued: AnonToken;
+        try {
+          issued = await issue();
+        } catch (e) {
+          if (!(e instanceof ApiError) || e.code !== "HUMAN_CHECK_REQUIRED" || !e.siteKey) throw e;
+          if (!humanCheck) throw e;
+          // 사람 확인 응답 토큰은 한 번만 쓸 수 있어서, 실패하면 위젯을 새로 띄워 한 번 더 해 봅니다.
+          let attempt = 0;
+          let siteKey = e.siteKey;
+          for (;;) {
+            let checkToken: string;
+            try {
+              checkToken = await humanCheck(siteKey);
+            } catch (checkError) {
+              const message =
+                checkError instanceof HumanCheckError ? checkError.message : "사람 확인을 하지 못했어요.";
+              throw new ApiError(message, 403, null, null, "HUMAN_CHECK_FAILED");
+            }
+            try {
+              issued = await issue(checkToken);
+              break;
+            } catch (again) {
+              attempt += 1;
+              if (
+                attempt >= 2 ||
+                !(again instanceof ApiError) ||
+                again.code !== "HUMAN_CHECK_REQUIRED" ||
+                !again.siteKey
+              ) {
+                throw again;
+              }
+              siteKey = again.siteKey;
+            }
+          }
+        }
+        writeToken(issued.token);
+        return issued.token;
       })().finally(() => {
         pending = null;
       });
@@ -209,9 +281,11 @@ let browserClient: ApiClient | null = null;
 /** 브라우저용 클라이언트 (토큰은 localStorage에 저장) */
 export function getApi(): ApiClient {
   if (!browserClient) {
+    const inBrowser = typeof window !== "undefined";
     browserClient = createApiClient({
       baseUrl: API_URL,
-      storage: typeof window !== "undefined" ? window.localStorage : null,
+      storage: inBrowser ? window.localStorage : null,
+      humanCheck: inBrowser ? createTurnstileCheck() : null,
     });
   }
   return browserClient;

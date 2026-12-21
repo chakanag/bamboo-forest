@@ -31,6 +31,7 @@
 ### 🛡️ 관리 및 제재 (Moderation)
 * **익명 토큰:** 가입 없이 기기마다 익명 토큰을 받습니다. 작성·공감·신고에 필요하고, 조회·공감·신고는 익명 ID당 한 번만 셉니다.
 * **신고:** 서로 다른 사람의 신고가 **50회**에 닿으면 **비노출(Blind)** 처리.
+* **사람 확인(선택):** `TURNSTILE_SITE_KEY`와 `TURNSTILE_SECRET_KEY`를 넣으면 익명 토큰을 받을 때 Cloudflare Turnstile 확인을 거칩니다(기본 꺼짐). 확인 토큰 없이 부르면 403과 `detail.code=HUMAN_CHECK_REQUIRED`, `detail.site_key`가 와서 웹이 위젯을 띄운 뒤 `{"turnstile_token": ...}`으로 다시 요청합니다. 익명 토큰이 1인 1회 공감·신고·작성의 단위라 발급 한 곳만 막으면 됩니다.
 * **속도 제한:** 토큰 발급(IP당), 작성(익명 ID·IP당), 공감·신고(익명 ID당), 실시간 연결(IP당) 횟수를 제한합니다.
 * **글 검사:** 작성 시 전화번호·주민등록번호·이메일 같은 개인정보와 금칙어를 막습니다. 거절되면 400과 `detail.code=CONTENT_REJECTED`, `detail.reason`이 옵니다. 자해·자살을 암시하는 글은 막지 않고, 응답의 `support`로 자살예방상담전화 109 안내를 함께 돌려줍니다.
 * **금칙어 관리:** 운영자가 웹 `/admin`에서 금칙어를 추가·수정·켜기/끄기·삭제하고 변경 이력을 봅니다. 서버에 `ADMIN_PASSWORD`(12자 이상)를 넣어야 켜집니다. 금칙어는 영구 저장소(SQLite 또는 Supabase, `supabase/migrations/0002_blocked_words.sql`)에 있고, 바꾸면 다음 글부터 바로 적용됩니다. API는 `/api/v1/admin/*`입니다.
@@ -39,7 +40,7 @@
 ### 🔌 API 요약 (v1)
 | 메서드 | 경로 | 토큰 | 설명 |
 |---|---|---|---|
-| POST | `/api/v1/auth/anonymous` | - | 익명 토큰 발급. 이후 `Authorization: Bearer <token>` |
+| POST | `/api/v1/auth/anonymous` | - | 익명 토큰 발급(사람 확인이 켜져 있으면 본문에 `turnstile_token`). 이후 `Authorization: Bearer <token>` |
 | POST | `/api/v1/posts/` | 필요 | 별 만들기 (`content`, `content_type`=`text`) |
 | GET | `/api/v1/posts/` | - | 살아 있는 별 목록 |
 | GET | `/api/v1/posts/permanent` | - | 영원히 남는 별 목록 (별자리) |
@@ -77,7 +78,7 @@ python scripts/openapi_contract.py --write  # 계약 갱신
 | **Backend** | **Python FastAPI** | 비동기 처리 지원, 높은 생산성, AI 라이브러리 연동 용이 |
 | **Database** | **Redis** | 게시글의 수명(TTL) 관리, 실시간 랭킹/조회수 처리 (Hot Data) |
 | **Database** | **Supabase (PostgreSQL)** | 영구 데이터 저장, 사용자 인증(Auth), 벡터 검색 (Cold Data) |
-| **Frontend** | **Web 우선 (예정)** | 웹을 먼저 만들고 iOS·Android는 네이티브로 따로 개발. 기존 Flutter 앱은 `archive/flutter-app` 태그에 보관 |
+| **Frontend** | **Web (Next.js + PixiJS, `web/`)** | 별 우주, 별자리, 공유 링크와 미리보기 이미지, PWA. iOS·Android는 웹 지표를 본 뒤 네이티브로 따로 개발. 기존 Flutter 앱은 `archive/flutter-app` 태그에 보관 |
 | **AI/ML** | **OpenAI API** | 글 카테고리 분류, 요약, 감정 분석 |
 | **Infra** | **Docker** | 개발 환경의 일관성 유지 (Redis 등) |
 

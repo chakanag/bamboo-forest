@@ -26,13 +26,27 @@ export function seededRandom(seed: number): () => number {
   };
 }
 
-/** 우주 안의 자리 (0~1 정규화 좌표). 영원히 남는 별은 가운데 띠에 모여 별자리가 됩니다. */
+/**
+ * 우주 안의 자리 (0~1 정규화 좌표). 영원히 남는 별은 가운데 띠에 모여 별자리가 됩니다.
+ * 떠 있는 별은 위쪽 제목줄과 아래 상태줄에 가리지 않도록 위아래를 조금 비웁니다.
+ */
 export function starPosition(star: Pick<Star, "id" | "status">): { x: number; y: number } {
   const rand = seededRandom(hashString(star.id));
   if (star.status === "permanent") {
     return { x: 0.08 + rand() * 0.84, y: 0.35 + rand() * 0.3 };
   }
-  return { x: 0.04 + rand() * 0.92, y: 0.04 + rand() * 0.92 };
+  return { x: 0.05 + rand() * 0.9, y: 0.12 + rand() * 0.78 };
+}
+
+/**
+ * 별 수에 맞춘 우주 넓이 (화면의 몇 배인지). 별이 적을 때는 화면 하나에 다 보이고,
+ * 많아지면 넓어져서 끌어서 둘러봅니다. 단계로만 바뀌어서 별이 자꾸 자리를 옮기지 않아요.
+ */
+export function worldScale(starCount: number): number {
+  if (starCount <= 40) return 1;
+  if (starCount <= 160) return 1.5;
+  if (starCount <= 400) return 2;
+  return 2.5;
 }
 
 /** 지금 남은 수명(초). 영원히 남는 별은 Infinity. */
@@ -42,10 +56,10 @@ export function remainingSeconds(star: LiveStar, now = Date.now()): number {
   return Math.max(0, star.ttl_seconds - elapsed);
 }
 
-/** 별의 반지름(px). 밝을수록 커집니다. */
+/** 별의 반지름(px). 밝을수록 커집니다. 갓 태어난 별도 배경 먼지보다 또렷하게 보여야 합니다. */
 export function starRadius(star: Pick<Star, "brightness" | "status">): number {
   if (star.status === "permanent") return 5;
-  return 1.8 + Math.min(1, Math.max(0, star.brightness)) * 4;
+  return 2.8 + Math.min(1, Math.max(0, star.brightness)) * 3.2;
 }
 
 /** 별의 기본 불투명도. 사라질 때가 가까울수록 흐려집니다. */
@@ -103,4 +117,16 @@ export function constellationEdges(points: { id: string; x: number; y: number }[
     }
   }
   return out;
+}
+
+/** 별자리 화면에서 쓸 자리 (0~1). 우주 화면의 가운데 띠와 달리 화면 전체에 펼칩니다. */
+export function constellationPosition(id: string): { x: number; y: number } {
+  const rand = seededRandom(hashString(`constellation:${id}`));
+  return { x: 0.06 + rand() * 0.88, y: 0.1 + rand() * 0.8 };
+}
+
+/** 글을 미리보기 길이로 자릅니다 (글자 단위, 이모지가 깨지지 않게). */
+export function excerpt(text: string, max: number): string {
+  const chars = Array.from(text.replace(/\s+/g, " ").trim());
+  return chars.length > max ? `${chars.slice(0, max).join("")}…` : chars.join("");
 }

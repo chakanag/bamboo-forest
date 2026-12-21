@@ -22,6 +22,31 @@ API의 `ALLOWED_ORIGINS`에 웹 주소(`http://localhost:3000`)가 들어 있어
 
 API 서버 `.env`에 `ADMIN_PASSWORD`(12자 이상)를 넣고 켠 뒤 `http://localhost:3000/admin`에서 그 비밀번호로 로그인합니다. 로그인할 때 적은 이름이 금칙어 변경 이력에 남아요. 비밀번호를 바꾸면 로그인해 있던 세션은 모두 끝납니다.
 
+## 화면
+
+| 주소 | 화면 |
+| --- | --- |
+| `/` | 별 우주 (목록 보기로 바꿀 수 있음). 별이 40개를 넘으면 우주가 넓어져 끌어서 둘러봐요 |
+| `/constellation` | 별자리: 영원히 남은 별을 이은 그림(서버에서 SVG로 그림)과 목록, 60개씩 쪽 나눔 |
+| `/star/[id]` | 별 공유 링크. 살아 있는 별은 우주에서 그 별을 열어 두고, 사라진 별은 "이 별은 사라졌어요" 안내를 보여 줌 |
+| `/star/[id]/opengraph-image` | 카카오톡·X 등에 붙였을 때 보이는 미리보기 이미지(1200×630). 가려진 별은 글을 그리지 않음 |
+| `/offline` | 인터넷이 끊겼을 때 서비스 워커가 보여 주는 화면 |
+| `/admin` | 관리자 화면 (아래) |
+
+## 홈 화면 추가(PWA)
+
+- `app/manifest.ts`와 `app/icon.tsx`(아이콘을 코드로 그림)로 홈 화면에 추가할 수 있어요.
+- `public/sw.js`는 운영 빌드(`npm run build && npm start`)에서만 등록돼요. 화면은 늘 새로 받고, 연결이 없을 때만 `/offline`을 보여 줘요. 별 데이터(API)는 저장하지 않아요.
+- 서비스 워커를 고치면 `VERSION`을 올려 주세요. 예전 저장분이 지워져요.
+
+## 미리보기 이미지 글꼴
+
+한글을 그리려고 `pretendard-std`(SIL OFL 1.1, 자주 쓰는 한글 2,350자)를 씁니다. 드문 글자는 빈칸으로 보일 수 있어요.
+
+## 사람 확인 (Cloudflare Turnstile)
+
+웹에는 따로 설정할 것이 없어요. API 서버에 `TURNSTILE_SITE_KEY`와 `TURNSTILE_SECRET_KEY`를 넣으면, 익명 토큰을 받을 때 서버가 사이트 키를 알려 주고 웹이 위젯을 띄웁니다(`src/lib/humanCheck.ts`). 위젯은 필요할 때만 보이고, 대부분은 화면 아래 작은 카드가 잠깐 떴다 사라져요. 키는 Cloudflare 대시보드의 Turnstile에서 사이트를 추가하면 받을 수 있어요.
+
 ## 확인
 
 ```bash
@@ -44,7 +69,11 @@ npm run build
 | `src/components/Composer.tsx` | 별 띄우기 (200자) |
 | `src/app/admin/page.tsx`, `src/components/admin/AdminClient.tsx` | 관리자 화면(`/admin`): 로그인, 금칙어 추가·검색·수정·켜기/끄기·삭제, 변경 이력. 검색엔진에 노출하지 않음 |
 | `src/lib/admin.ts` | 관리자 API 클라이언트. 관리자 세션 토큰만 `sessionStorage`에 두고(비밀번호는 저장 안 함), 401이면 버리고 다시 로그인 |
-| `src/app/star/[id]` | 별 공유 링크. 미리보기 제목을 서버에서 채우고, 우주에서 그 별을 열어 둠 |
+| `src/app/star/[id]` | 별 공유 링크. 미리보기 제목·이미지를 서버에서 채우고, 우주에서 그 별을 열어 둠. 사라진 별은 안내 페이지 |
+| `src/lib/server.ts` | 서버에서 API 읽기 (토큰 없이, 조회수에 안 들어감). 404만 "사라진 별"로, 연결 실패는 "모름"으로 구분 |
+| `src/lib/og.tsx` | 미리보기 이미지 그리기 (next/og) |
+| `src/lib/humanCheck.ts` | Turnstile 위젯 띄우기 |
+| `src/components/ConstellationSky.tsx` | 별자리 SVG |
 
 ## 흐름
 

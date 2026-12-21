@@ -123,6 +123,25 @@ class Settings(BaseSettings):
     admin_session_ttl: int = 43200  # 관리자 세션 12시간
     rate_limit_admin_login_per_hour: int = 10  # IP당 관리자 로그인 시도
 
+    # 사람 확인 (Cloudflare Turnstile)
+    # TURNSTILE_SECRET_KEY를 넣으면 익명 토큰을 받을 때 사람 확인을 거쳐야 합니다(기본 꺼짐).
+    # 익명 토큰이 1인 1회 공감·신고·작성의 단위라서, 토큰 발급 한 곳만 막으면 모두 막힙니다.
+    # 사이트 키는 브라우저에 보여도 되는 값이라 거절 응답에 담아 웹에 알려 줍니다.
+    turnstile_site_key: Optional[str] = None
+    turnstile_secret_key: Optional[str] = None
+    turnstile_verify_url: str = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+    turnstile_timeout: float = 5.0
+    # 비워 두지 않으면 확인 결과의 hostname이 이 목록(쉼표 구분) 중 하나여야 합니다.
+    turnstile_allowed_hostnames: str = ""
+
+    @property
+    def turnstile_enabled(self) -> bool:
+        return bool(self.turnstile_secret_key and self.turnstile_site_key)
+
+    @property
+    def turnstile_hostnames(self) -> list[str]:
+        return [h.strip().lower() for h in self.turnstile_allowed_hostnames.split(",") if h.strip()]
+
     # 실시간 갱신 (SSE)
     sse_heartbeat_seconds: int = 15  # 연결 유지용 빈 메시지 간격
     sse_max_clients: int = 1000  # 프로세스당 동시 구독 수 상한

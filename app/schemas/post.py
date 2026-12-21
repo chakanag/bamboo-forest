@@ -189,6 +189,31 @@ class PostReportResponse(BaseModel):
         }
 
 
+class AnonTokenRequest(BaseModel):
+    """
+    익명 토큰 발급 요청 (본문은 선택)
+
+    서버에서 사람 확인이 켜져 있으면 Turnstile 위젯이 준 응답 토큰을 담아 보냅니다.
+    """
+
+    turnstile_token: Optional[str] = Field(
+        None, max_length=2048, description="Cloudflare Turnstile 응답 토큰 (사람 확인이 켜졌을 때)"
+    )
+
+
+class HumanCheckDetail(BaseModel):
+    """사람 확인이 필요하거나 실패했을 때 (403)"""
+
+    code: Literal["HUMAN_CHECK_REQUIRED"] = "HUMAN_CHECK_REQUIRED"
+    provider: Literal["turnstile"] = "turnstile"
+    site_key: str = Field(..., description="위젯을 띄울 때 쓰는 공개 사이트 키")
+    message: str = Field(..., description="사용자에게 보여줄 문구")
+
+
+class HumanCheckRequiredResponse(BaseModel):
+    detail: HumanCheckDetail
+
+
 class AnonTokenResponse(BaseModel):
     """
     익명 토큰 발급 응답

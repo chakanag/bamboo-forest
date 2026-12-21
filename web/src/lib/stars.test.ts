@@ -7,6 +7,7 @@ import {
   remainingSeconds,
   starAlpha,
   starPosition,
+  worldScale,
   toLiveStars,
 } from "./stars";
 import type { LiveStar, Star } from "./types";
@@ -95,5 +96,23 @@ describe("목록 합치기와 별자리", () => {
       ["b", "c"],
     ]);
     expect(constellationEdges([{ id: "solo", x: 0, y: 0 }])).toEqual([]);
+  });
+});
+
+describe("우주 넓이", () => {
+  it("별이 적으면 화면 하나, 많아지면 단계로 넓어진다", () => {
+    expect(worldScale(0)).toBe(1);
+    expect(worldScale(40)).toBe(1);
+    expect(worldScale(41)).toBe(1.5);
+    expect(worldScale(200)).toBe(2);
+    expect(worldScale(5000)).toBe(2.5);
+  });
+
+  it("떠 있는 별은 제목줄·상태줄 자리를 비운다", () => {
+    for (let i = 0; i < 300; i++) {
+      const p = starPosition({ id: `s-${i}`, status: "active" });
+      expect(p.y).toBeGreaterThanOrEqual(0.12);
+      expect(p.y).toBeLessThanOrEqual(0.9);
+    }
   });
 });

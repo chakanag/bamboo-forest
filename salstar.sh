@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  yeongi.sh — Yeongi 프로젝트 통합 관리 스크립트
+#  salstar.sh — SalStar 프로젝트 통합 관리 스크립트
 #  마음도 지워질 자유가 있다.
 #
 #  사용법:
-#    ./yeongi.sh <command> [target]
+#    ./salstar.sh <command> [target]
 #
 #  Commands : start | stop | restart | status | logs | build | setup
 #  Targets  : all | redis | api
@@ -140,7 +140,7 @@ redis_logs() {
 
 _check_venv() {
   if [[ ! -f "$VENV_DIR/bin/activate" ]]; then
-    log_error "venv가 없습니다. 먼저 실행: ./yeongi.sh setup api"
+    log_error "venv가 없습니다. 먼저 실행: ./salstar.sh setup api"
     return 1
   fi
 }
@@ -210,7 +210,7 @@ api_start() {
 
   log_error "API 시작 실패. 최근 로그:"
   tail -20 "$log_f" | sed 's/^/    /' >&2
-  log_info "전체 로그: ./yeongi.sh logs api"
+  log_info "전체 로그: ./salstar.sh logs api"
   rm -f "$(pid_file api)"
   return 1
 }
@@ -284,7 +284,7 @@ api_build() {
 show_status() {
   echo ""
   echo -e "${PURPLE}${BOLD}┌────────────────────────────────────────────────┐${NC}"
-  echo -e "${PURPLE}${BOLD}│  Yeongi — 서비스 현황                          │${NC}"
+  echo -e "${PURPLE}${BOLD}│  SalStar — 서비스 현황                         │${NC}"
   echo -e "${PURPLE}${BOLD}│  잠깐이었어도 진심이야.                         │${NC}"
   echo -e "${PURPLE}${BOLD}└────────────────────────────────────────────────┘${NC}"
   echo ""
@@ -322,8 +322,8 @@ setup_all() {
   log_ok "초기 설정 완료"
   echo ""
   echo -e "  다음 단계:"
-  echo -e "    ${CYAN}./yeongi.sh start all${NC}    # 전체 서비스 시작"
-  echo -e "    ${CYAN}./yeongi.sh status${NC}       # 상태 확인"
+  echo -e "    ${CYAN}./salstar.sh start all${NC}    # 전체 서비스 시작"
+  echo -e "    ${CYAN}./salstar.sh status${NC}       # 상태 확인"
 }
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -333,7 +333,7 @@ setup_all() {
 show_help() {
   cat <<EOF
 
-${PURPLE}${BOLD}  Yeongi 프로젝트 관리 스크립트${NC}
+${PURPLE}${BOLD}  SalStar 프로젝트 관리 스크립트${NC}
   마음도 지워질 자유가 있다.
 
 ${BOLD}  사용법:${NC}

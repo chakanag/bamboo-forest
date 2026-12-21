@@ -81,7 +81,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title=settings.app_name,
     version=settings.app_version,
-    description="시간 제한이 있는 익명 대나무숲 API",
+    description="SalStar(살별): 관심받은 별은 남고 잊힌 별은 사라지는 익명 SNS API",
     lifespan=lifespan,
 )
 
@@ -150,7 +150,7 @@ async def root():
     API 기본 정보를 반환합니다.
     """
     return {
-        "message": "Anonymous Bamboo Forest API",
+        "message": "SalStar API",
         "version": settings.app_version,
         "docs": "/docs",
         "health": "/health",

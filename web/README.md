@@ -1,4 +1,4 @@
-# 대나무숲 웹 (Next.js + PixiJS)
+# SalStar(살별) 웹 (Next.js + PixiJS)
 
 별 우주를 보여 주는 웹 클라이언트 뼈대입니다. API는 저장소 루트의 FastAPI를 그대로 씁니다.
 

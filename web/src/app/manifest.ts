@@ -1,12 +1,12 @@
 import type { MetadataRoute } from "next";
 
-import { APP_NAME, APP_TAGLINE } from "@/lib/site";
+import { APP_NAME, APP_NAME_KO, APP_TAGLINE } from "@/lib/site";
 
 /** PWA 정보: 홈 화면에 추가하면 앱처럼 열립니다. 아이콘은 app/icon.tsx가 그립니다. */
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: APP_NAME,
+    name: `${APP_NAME} ${APP_NAME_KO}`,
     short_name: APP_NAME,
     description: APP_TAGLINE,
     start_url: "/",

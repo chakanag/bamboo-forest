@@ -59,7 +59,7 @@ async def test_needs_both_keys():
 
 @pytest.mark.asyncio
 async def test_success_sends_secret_and_token_but_no_ip():
-    handler, calls = _reply({"success": True, "hostname": "yeongi.example"})
+    handler, calls = _reply({"success": True, "hostname": "salstar.example"})
     async with _client(handler) as client:
         result = await verify_turnstile("tok-123", _settings(), client)
     assert result.success
@@ -87,13 +87,13 @@ async def test_missing_or_huge_token_is_rejected_without_calling_cloudflare():
 @pytest.mark.asyncio
 async def test_hostname_allow_list():
     handler, _ = _reply({"success": True, "hostname": "evil.example"})
-    settings = _settings(turnstile_allowed_hostnames="yeongi.example, www.yeongi.example")
+    settings = _settings(turnstile_allowed_hostnames="salstar.example, www.salstar.example")
     async with _client(handler) as client:
         result = await verify_turnstile("tok", settings, client)
     assert not result.success
     assert result.error_codes == ["hostname-mismatch"]
 
-    handler, _ = _reply({"success": True, "hostname": "WWW.yeongi.example"})
+    handler, _ = _reply({"success": True, "hostname": "WWW.salstar.example"})
     async with _client(handler) as client:
         assert (await verify_turnstile("tok", settings, client)).success
 

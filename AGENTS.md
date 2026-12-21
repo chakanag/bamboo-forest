@@ -1,7 +1,7 @@
-# Agent Guidelines for Anonymous Bamboo Forest
+# Agent Guidelines for SalStar (살별)
 
 ## Project Overview
-Time-limited anonymous community service (Korean: 익명 대나무숲). Posts expire after 10 minutes unless extended by user recommendations.
+SalStar (Korean name 살별, a native word for comet; formerly 대나무숲 / Anonymous Bamboo Forest): time-limited anonymous community service. Posts expire after 10 minutes unless extended by user recommendations.
 
 ## Tech Stack
 - **Backend**: Python FastAPI (async)

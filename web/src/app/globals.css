@@ -103,6 +103,12 @@ button.quiet {
   letter-spacing: 0.02em;
 }
 
+.topbar h1 .name-ko {
+  font-size: 0.85rem;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
 .tagline {
   margin: 0.2rem 0 0;
   font-size: 0.85rem;

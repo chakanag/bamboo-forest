@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useState } from "react";
 
-import { APP_NAME, APP_TAGLINE } from "@/lib/site";
+import { APP_NAME, APP_NAME_KO, APP_TAGLINE } from "@/lib/site";
 import type { CreatedStar, SupportNotice } from "@/lib/types";
 import { useStars } from "@/lib/useStars";
 import Composer from "./Composer";
@@ -46,7 +46,9 @@ export default function HomeClient({ initialStarId }: Props) {
     <main className="home">
       <header className="topbar">
         <div>
-          <h1>{APP_NAME}</h1>
+          <h1>
+            {APP_NAME} <span className="muted name-ko">{APP_NAME_KO}</span>
+          </h1>
           <p className="muted tagline">{APP_TAGLINE}</p>
         </div>
         <div className="topbar-actions">

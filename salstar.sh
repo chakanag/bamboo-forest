@@ -271,7 +271,7 @@ api_build() {
   (
     source "$VENV_DIR/bin/activate"
     pip install --upgrade pip --quiet
-    pip install -r "$PROJECT_ROOT/requirements.txt" --quiet
+    pip install -r "$PROJECT_ROOT/requirements-dev.txt" --quiet
   )
   log_ok "Python 의존성 설치 완료"
   log_info "venv 경로: $VENV_DIR  (시스템 환경변수 미등록)"

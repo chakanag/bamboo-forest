@@ -17,7 +17,7 @@ SalStar (Korean name 살별, a native word for comet; formerly 대나무숲 / An
 ```bash
 python -m venv venv
 source venv/bin/activate  # Windows: venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 docker-compose up -d  # Start Redis
 ```
 

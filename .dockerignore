@@ -1,0 +1,24 @@
+# API 이미지에 넣지 않을 것
+.git
+.github
+.env
+.env.*
+!.env.example
+data/
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+.coverage
+tests/
+web/
+supabase/
+contracts/
+scripts/
+deploy/
+*.md
+*.patch

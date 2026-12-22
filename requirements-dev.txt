@@ -1,0 +1,13 @@
+# 개발·테스트용: 운영 패키지 + 테스트·린트 도구
+-r requirements.txt
+
+# 테스트 프레임워크
+pytest==8.3.4
+pytest-asyncio==0.24.0
+pytest-cov==6.0.0
+fakeredis[lua]==2.41.0  # 테스트용 가짜 Redis (Lua 스크립트 지원)
+
+# 코드 품질 도구
+black==24.10.0
+ruff==0.8.4
+mypy==1.13.0

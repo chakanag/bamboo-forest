@@ -62,6 +62,12 @@ if (( mem_kb < 2000000 )) && ! sudo swapon --show | grep -q .; then
   grep -q '^/swapfile ' /etc/fstab || echo '/swapfile swap swap defaults 0 0' | sudo tee -a /etc/fstab >/dev/null
 fi
 
+# Redis가 백그라운드 저장을 실패하지 않도록 메모리 overcommit을 켭니다 (Redis 권장 설정).
+if [[ "$(cat /proc/sys/vm/overcommit_memory)" != "1" ]]; then
+  echo 'vm.overcommit_memory = 1' | sudo tee /etc/sysctl.d/99-salstar-redis.conf >/dev/null
+  sudo sysctl -q -p /etc/sysctl.d/99-salstar-redis.conf
+fi
+
 # ── 3. 운영 환경 변수 ────────────────────────────────────────────────────────
 rand() { python3 -c "import secrets,sys; print(secrets.token_urlsafe(int(sys.argv[1])))" "$1"; }
 if [[ ! -f .env.production ]]; then

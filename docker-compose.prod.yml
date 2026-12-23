@@ -13,10 +13,11 @@ services:
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
+    # 바깥 포트는 보통 80/443 그대로 둡니다. (CI처럼 443이 이미 쓰이는 곳에서만 HTTPS_PORT 등을 바꿈)
     ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
     environment:
       SALSTAR_DOMAIN: ${SALSTAR_DOMAIN:?SALSTAR_DOMAIN을 .env.production에 넣어 주세요}
     volumes:

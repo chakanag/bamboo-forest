@@ -72,10 +72,12 @@ jobs:
             -e "s/^ADMIN_PASSWORD=.*/ADMIN_PASSWORD=ci-$(openssl rand -hex 12)/" \
             -e "s/^REDIS_PASSWORD=.*/REDIS_PASSWORD=ci-$(openssl rand -hex 12)/" \
             .env.production
+          # GitHub 실행기는 80/443을 이미 쓰고 있어서 다른 포트로 엽니다.
+          printf 'HTTP_PORT=8080\nHTTPS_PORT=8443\n' >> .env.production
       - name: 이미지 빌드 후 띄우기
         run: docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build --wait --wait-timeout 180
       - name: 스모크 테스트
-        run: bash deploy/smoke-test.sh https://localhost
+        run: bash deploy/smoke-test.sh https://localhost:8443
       - name: 실패하면 로그 보기
         if: failure()
         run: docker compose --env-file .env.production -f docker-compose.prod.yml logs --no-color --tail 200

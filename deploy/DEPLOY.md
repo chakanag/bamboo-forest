@@ -16,6 +16,7 @@
 | `deploy/Caddyfile` | HTTPS 인증서 자동 발급·갱신, 경로 나누기, 보안 헤더 |
 | `deploy/env.production.example` | 운영 환경 변수 견본 (꼭 넣을 값 표시) |
 | `deploy/compose.no-caddy.yml`, `deploy/nginx.example.conf` | 서버에 이미 nginx 등이 80/443을 쓸 때 |
+| `deploy/bootstrap.sh` | 서버 첫 설치: 도커, 스왑, 비밀 값 생성, DNS 확인, 실행까지 한 번에 |
 | `deploy/smoke-test.sh` | 띄운 뒤 웹·API·토큰·별 쓰기·실시간 연결을 한 번씩 확인 |
 | `.github/workflows/ci.yml` | PR마다 API 테스트, 웹 검사·빌드, 운영 묶음 스모크 테스트 |
 
@@ -73,6 +74,21 @@
 ---
 
 ## 3. 서버에 띄우기 (Amazon Linux 2023 기준)
+
+### 한 번에: 설치 스크립트
+
+DNS A 레코드와 방화벽(80/443)을 먼저 맞춘 뒤 서버에서 실행합니다.
+
+```bash
+sudo dnf install -y git        # Ubuntu는 sudo apt-get install -y git
+git clone https://github.com/chakanag/bamboo-forest.git salstar && cd salstar
+bash deploy/bootstrap.sh salstar.app
+```
+
+도커·compose 설치, 스왑(메모리 2GB 미만일 때), `.env.production`과 비밀 값 생성, DNS 확인, 빌드·실행,
+스모크 테스트까지 합니다. 관리자 비밀번호는 한 번 화면에 나오니 바로 저장해 두세요.
+
+### 하나씩 직접
 
 ```bash
 # 도커 설치

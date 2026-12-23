@@ -5,7 +5,7 @@
 #   bash deploy/bootstrap.sh salstar.app
 #
 # 하는 일
-#   1. 도커와 compose 플러그인 설치 (없을 때만)
+#   1. 도커와 compose 플러그인 설치 (없을 때만), buildx가 0.17보다 낮으면 업그레이드
 #   2. 메모리가 2GB보다 작으면 스왑 2GB 만들기 (없을 때만)
 #   3. .env.production이 없으면 만들고, 도메인과 비밀 값(토큰 키, 관리자·Redis 비밀번호)을 임의로 채우기
 #   4. 도메인이 이 서버 IP를 가리키는지 확인 (아니면 HTTPS 인증서를 못 받아서 멈춤)
@@ -50,6 +50,28 @@ if ! sudo docker compose version >/dev/null 2>&1; then
   sudo chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
 fi
 sudo docker compose version
+
+# 최신 compose는 빌드할 때 buildx 0.17 이상을 요구합니다.
+# Amazon Linux 2023 docker 패키지의 buildx는 0.12라서 "compose build requires buildx 0.17.0 or later"로 멈춥니다.
+# /usr/local/lib/docker/cli-plugins가 /usr/libexec/docker/cli-plugins보다 먼저 쓰이므로 거기에 새로 받습니다.
+MIN_BUILDX="0.17.0"
+buildx_ver=$(sudo docker buildx version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)
+if [[ -z "$buildx_ver" || "$(printf '%s\n%s\n' "$MIN_BUILDX" "$buildx_ver" | sort -V | head -1)" != "$MIN_BUILDX" ]]; then
+  say "buildx 업그레이드 (지금: ${buildx_ver:-없음}, 필요: ${MIN_BUILDX} 이상)"
+  case "$(uname -m)" in
+    x86_64) buildx_arch=amd64 ;;
+    aarch64 | arm64) buildx_arch=arm64 ;;
+    *) echo "buildx를 받을 수 없는 CPU 종류예요: $(uname -m)" >&2; exit 1 ;;
+  esac
+  buildx_tag=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/docker/buildx/releases/latest | sed 's|.*/tag/||')
+  [[ "$buildx_tag" == v* ]] || { echo "buildx 최신 버전을 알아내지 못했어요." >&2; exit 1; }
+  sudo mkdir -p /usr/local/lib/docker/cli-plugins
+  sudo curl -fsSL \
+    "https://github.com/docker/buildx/releases/download/${buildx_tag}/buildx-${buildx_tag}.linux-${buildx_arch}" \
+    -o /usr/local/lib/docker/cli-plugins/docker-buildx
+  sudo chmod +x /usr/local/lib/docker/cli-plugins/docker-buildx
+fi
+sudo docker buildx version
 
 # ── 2. 스왑 ──────────────────────────────────────────────────────────────────
 mem_kb=$(awk '/MemTotal/ {print $2}' /proc/meminfo)

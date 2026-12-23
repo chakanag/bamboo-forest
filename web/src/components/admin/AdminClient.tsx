@@ -13,6 +13,7 @@ import {
 } from "@/lib/admin";
 import { API_URL, ApiError } from "@/lib/api";
 import { APP_NAME } from "@/lib/site";
+import BetaAdmin from "./BetaAdmin";
 
 const PER_PAGE = 30;
 type ActiveFilter = "all" | "on" | "off";
@@ -28,7 +29,7 @@ function formatTime(iso: string): string {
     : d.toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "short" });
 }
 
-/** 관리자 화면: 로그인 → 별 지우기, 금칙어 관리와 변경 이력 */
+/** 관리자 화면: 로그인 → 베타(지표·초대 코드·의견), 별 지우기, 금칙어 관리와 변경 이력 */
 export default function AdminClient() {
   const [session, setSession] = useState<AdminSession | null>(null);
   const [checking, setChecking] = useState(true);
@@ -82,6 +83,7 @@ export default function AdminClient() {
       </header>
       {session ? (
         <>
+          <BetaAdmin admin={admin} />
           <StarRemoval admin={admin} />
           <BlockedWords admin={admin} />
         </>

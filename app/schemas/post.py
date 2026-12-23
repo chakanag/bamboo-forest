@@ -194,10 +194,14 @@ class AnonTokenRequest(BaseModel):
     익명 토큰 발급 요청 (본문은 선택)
 
     서버에서 사람 확인이 켜져 있으면 Turnstile 위젯이 준 응답 토큰을 담아 보냅니다.
+    클로즈드 베타(BETA_INVITE_REQUIRED)에서는 초대 코드도 담아 보냅니다.
     """
 
     turnstile_token: Optional[str] = Field(
         None, max_length=2048, description="Cloudflare Turnstile 응답 토큰 (사람 확인이 켜졌을 때)"
+    )
+    invite_code: Optional[str] = Field(
+        None, max_length=64, description="초대 코드 (클로즈드 베타에서 초대 코드가 필요할 때)"
     )
 
 

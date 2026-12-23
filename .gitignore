@@ -32,3 +32,6 @@ htmlcov/
 .idea/
 .vscode/
 *.iml
+
+# 운영 스크립트 설정 (알림 주소 등)
+deploy/ops.env

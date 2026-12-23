@@ -29,6 +29,8 @@ services:
       - "${HTTPS_PORT:-443}:443/udp"
     environment:
       SALSTAR_DOMAIN: ${SALSTAR_DOMAIN:?SALSTAR_DOMAIN을 .env.production에 넣어 주세요}
+      # 검색엔진 노출: 베타 동안은 noindex. 정식 공개 때 .env.production에 SALSTAR_ROBOTS_TAG=all
+      SALSTAR_ROBOTS_TAG: ${SALSTAR_ROBOTS_TAG:-noindex, nofollow}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -67,6 +69,7 @@ services:
       ANON_TOKEN_SECRET: ${ANON_TOKEN_SECRET:?ANON_TOKEN_SECRET을 .env.production에 넣어 주세요}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD(12자 이상)를 .env.production에 넣어 주세요}
       STAR_STORE_SQLITE_PATH: /app/data/stars.db
+      BETA_STORE_SQLITE_PATH: /app/data/beta.db
       # Caddy 뒤에 있으므로 Caddy가 넣어 주는 X-Forwarded-For를 믿습니다.
       TRUST_FORWARDED_FOR: "True"
       ALLOWED_ORIGINS: https://${SALSTAR_DOMAIN}

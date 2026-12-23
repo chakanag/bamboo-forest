@@ -11,6 +11,7 @@ from typing import Iterable, Optional
 from loguru import logger
 
 from app.schemas.post import PostStatus
+from app.services import metrics
 from app.services.redis_service import PROMOTE_KEY, RedisService
 from app.services.star_store import StarStore
 
@@ -32,6 +33,7 @@ async def migrate_promoted(
                 continue
             await store.save_star(star, reactions)
             await redis_service.drop_promoted(post_id)
+            await metrics.record(redis_service.redis, "permanent")
             moved += 1
             logger.info(f"영원히 남는 별 저장 완료: {post_id}")
         except Exception:

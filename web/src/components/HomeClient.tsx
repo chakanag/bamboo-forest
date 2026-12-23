@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
+import { getApi } from "@/lib/api";
 import { APP_NAME, APP_NAME_KO, APP_TAGLINE } from "@/lib/site";
 import type { CreatedStar, SupportNotice } from "@/lib/types";
 import { useStars } from "@/lib/useStars";
 import Composer from "./Composer";
+import SiteFooter from "./SiteFooter";
 import StarList from "./StarList";
 import StarPanel from "./StarPanel";
 import Universe from "./universe/Universe";
@@ -22,6 +24,22 @@ export default function HomeClient({ initialStarId }: Props) {
   const [view, setView] = useState<"universe" | "list">("universe");
   const [composing, setComposing] = useState(false);
   const [support, setSupport] = useState<SupportNotice | null>(null);
+  const [inviteOnly, setInviteOnly] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    getApi()
+      .beta()
+      .then((info) => {
+        if (!cancelled) setInviteOnly(info.invite_required);
+      })
+      .catch(() => {
+        // 베타 설정을 못 읽어도 화면은 그대로 씁니다. 필요하면 별을 띄울 때 코드를 물어봐요.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const select = useCallback((id: string | null) => {
     setSelectedId(id);
@@ -48,8 +66,11 @@ export default function HomeClient({ initialStarId }: Props) {
         <div>
           <h1>
             {APP_NAME} <span className="muted name-ko">{APP_NAME_KO}</span>
+            {inviteOnly && <span className="beta-badge">베타</span>}
           </h1>
-          <p className="muted tagline">{APP_TAGLINE}</p>
+          <p className="muted tagline">
+            {inviteOnly ? "지금은 초대받은 분만 별을 띄울 수 있어요. 둘러보기는 누구나 할 수 있어요." : APP_TAGLINE}
+          </p>
         </div>
         <div className="topbar-actions">
           <Link className="button" href="/constellation">
@@ -79,6 +100,7 @@ export default function HomeClient({ initialStarId }: Props) {
           : loading
             ? "별을 찾는 중…"
             : `떠 있는 별 ${alive}개 · 영원히 남은 별 ${permanent}개`}
+        <SiteFooter />
       </footer>
 
       {selectedId && (

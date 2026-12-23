@@ -5,20 +5,25 @@ FastAPI 애플리케이션 엔트리 포인트
 """
 
 import asyncio
+import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.deps import get_star_store
+from app.api.deps import get_beta_store, get_star_store
 from app.api.endpoints.admin import router as admin_router
+from app.api.endpoints.admin_beta import router as admin_beta_router
 from app.api.endpoints.auth import router as auth_router
+from app.api.endpoints.feedback import router as feedback_router
 from app.api.endpoints.posts import router as posts_router
 from app.core.config import get_settings, close_connections, logger
+from app.core.error_metrics import ErrorMetricsMiddleware, count_error, resolve_redis
 from app.core.security_headers import SecurityHeadersMiddleware
 from app.api.endpoints.stream import router as stream_router
-from app.services import events
+from app.schemas.beta import HealthStatus
+from app.services import events, metrics
 from app.services.lifecycle import migrate_promoted
 from app.services.redis_service import RedisService
 from app.core.config import get_redis
@@ -41,24 +46,39 @@ async def lifespan(app: FastAPI):
     redis_client = await get_redis()
     redis_service = RedisService(redis_client)
     star_store = get_star_store()
+    beta_store = get_beta_store()
 
     # 실시간 이벤트 허브: Redis 채널을 한 번 구독해 SSE 구독자들에게 나눠 줍니다.
     hub = events.get_event_hub()
     hub.start()
 
     async def cleanup_task():
-        """주기적 정리: 만료 인덱스 정리(+소멸 이벤트) + 영구 승격된 별 저장(실패분 재시도)"""
+        """
+        주기적 정리: 만료 인덱스 정리(+소멸 이벤트) + 영구 승격된 별 저장(실패분 재시도)
+        + 보관 기간이 지난 의견 지우기(한 시간에 한 번)
+        """
+        last_purge = 0.0
         while True:
             try:
                 faded = await redis_service.cleanup_expired_indexes()
                 for post_id in faded:
                     await events.publish(redis_client, events.STAR_FADED, {"id": post_id})
+                if faded:
+                    await metrics.record(redis_client, "faded", amount=len(faded))
             except Exception as e:
                 logger.error(f"인덱스 정리 실패: {str(e)}")
             try:
                 await migrate_promoted(redis_service, star_store)
             except Exception as e:
                 logger.error(f"영구 승격 처리 실패: {str(e)}")
+            if time.monotonic() - last_purge > 3600:
+                last_purge = time.monotonic()
+                try:
+                    removed = await beta_store.purge_feedback(settings.feedback_retention_days)
+                    if removed:
+                        logger.info(f"보관 기간이 지난 의견 {removed}개를 지웠습니다.")
+                except Exception as e:
+                    logger.error(f"의견 정리 실패: {str(e)}")
             await asyncio.sleep(30)  # 30초마다 실행
 
     # 백그라운드 작업 시작
@@ -99,6 +119,7 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type", "Accept"],
 )
 app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(ErrorMetricsMiddleware)
 
 
 # 예외 처리 (전역 에러 핸들러)
@@ -110,6 +131,7 @@ async def global_exception_handler(request, exc):
     처리되지 않은 예외를 캐치하여 적절한 형식으로 응답합니다.
     """
     logger.error(f"처리되지 않은 예외: {str(exc)}", exc_info=True)
+    await count_error(request.scope, type(exc).__name__)
 
     return JSONResponse(
         status_code=500,
@@ -126,6 +148,8 @@ app.include_router(auth_router)
 app.include_router(posts_router)
 app.include_router(stream_router)
 app.include_router(admin_router)
+app.include_router(admin_beta_router)
+app.include_router(feedback_router)
 
 
 # 헬스 체크 엔드포인트
@@ -141,6 +165,41 @@ async def health_check():
         "app_name": settings.app_name,
         "version": settings.app_version,
     }
+
+
+@app.get(
+    "/api/v1/health",
+    response_model=HealthStatus,
+    responses={503: {"model": HealthStatus, "description": "저장소 중 하나에 문제가 있음"}},
+)
+async def deep_health_check(request: Request):
+    """
+    바깥에서 보는 상태 확인 (가동 감시용)
+
+    Redis와 저장소(영원히 남는 별, 베타)가 응답하는지 봅니다. 문제가 있으면 503입니다.
+    어디가 왜 실패했는지 자세한 내용은 서버 로그에만 남깁니다.
+    """
+    checks: dict[str, str] = {}
+    try:
+        redis_client = await resolve_redis(request.app)
+        await asyncio.wait_for(redis_client.ping(), timeout=3)
+        checks["redis"] = "ok"
+    except Exception as e:
+        logger.error(f"상태 확인: Redis 실패 ({type(e).__name__})")
+        checks["redis"] = "fail"
+    try:
+        overrides = request.app.dependency_overrides
+        store = overrides.get(get_star_store, get_star_store)()
+        await asyncio.wait_for(store.list_stars(1, 1), timeout=3)
+        beta = overrides.get(get_beta_store, get_beta_store)()
+        await asyncio.wait_for(beta.ping(), timeout=3)
+        checks["database"] = "ok"
+    except Exception as e:
+        logger.error(f"상태 확인: 저장소 실패 ({type(e).__name__})")
+        checks["database"] = "fail"
+    ok = all(v == "ok" for v in checks.values())
+    body = HealthStatus(status="ok" if ok else "degraded", checks=checks)
+    return JSONResponse(status_code=200 if ok else 503, content=body.model_dump())
 
 
 # 루트 엔드포인트

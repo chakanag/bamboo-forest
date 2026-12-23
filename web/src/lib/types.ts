@@ -68,3 +68,11 @@ export interface LiveStar extends Star {
   /** 이 별 정보를 받은 시각 (ms) */
   fetchedAt: number;
 }
+
+/** 베타 설정 (GET /api/v1/auth/beta) */
+export interface BetaInfo {
+  invite_required: boolean;
+}
+
+/** 의견 종류: 버그, 제안, 기타 */
+export type FeedbackKind = "bug" | "idea" | "other";

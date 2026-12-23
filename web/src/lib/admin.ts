@@ -1,5 +1,5 @@
 /**
- * 관리자 API 클라이언트 (금칙어 관리)
+ * 관리자 API 클라이언트 (금칙어 관리, 별 지우기, 베타: 초대 코드·의견·지표)
  *
  * - 관리자 비밀번호로 로그인해 받은 세션 토큰만 sessionStorage에 둡니다.
  *   비밀번호는 어디에도 저장하지 않고, 탭을 닫으면 세션도 브라우저에서 사라집니다.
@@ -72,7 +72,87 @@ export interface AdminStar {
   ttl_seconds: number;
 }
 
+/** 초대 코드 */
+export interface Invite {
+  id: number;
+  code: string;
+  note: string;
+  /** 0이면 무제한 */
+  max_uses: number;
+  uses: number;
+  active: boolean;
+  expires_at: string | null;
+  created_at: string;
+  created_by: string;
+}
+
+export interface InviteInput {
+  code?: string;
+  note?: string;
+  max_uses?: number;
+  expires_at?: string | null;
+}
+
+export interface InviteChanges {
+  note?: string;
+  max_uses?: number;
+  active?: boolean;
+  expires_at?: string;
+  clear_expires_at?: boolean;
+}
+
+export interface FeedbackItem {
+  id: number;
+  kind: "bug" | "idea" | "other";
+  message: string;
+  page: string;
+  status: "new" | "done";
+  created_at: string;
+}
+
+export interface FeedbackList {
+  items: FeedbackItem[];
+  total: number;
+  page: number;
+  per_page: number;
+}
+
+export interface MetricsDay {
+  date: string;
+  active: number;
+  new_devices: number;
+  invites_used: number;
+  stars: number;
+  views: number;
+  recommends: number;
+  reports: number;
+  permanent: number;
+  faded: number;
+  feedback: number;
+  errors: number;
+}
+
+export interface MetricsSummary {
+  days: MetricsDay[];
+  weekly_active: number;
+  totals: Record<string, number>;
+  recent_errors: { at: string; method: string; path: string; kind: string }[];
+}
+
 const STAR_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** 초대 코드 상태를 한 단어로 */
+export function inviteState(invite: Invite, now: Date = new Date()): "쓸 수 있음" | "꺼짐" | "만료" | "다 씀" {
+  if (!invite.active) return "꺼짐";
+  if (invite.expires_at && new Date(invite.expires_at).getTime() <= now.getTime()) return "만료";
+  if (invite.max_uses > 0 && invite.uses >= invite.max_uses) return "다 씀";
+  return "쓸 수 있음";
+}
+
+/** 초대 링크 (주소창에서 바로 들어올 수 있게) */
+export function inviteLink(siteUrl: string, code: string): string {
+  return `${siteUrl.replace(/\/+$/, "")}/?invite=${encodeURIComponent(code)}`;
+}
 
 /**
  * 별 ID나 공유 링크(…/star/post_abc)에서 별 ID를 꺼냅니다. 알아볼 수 없으면 null.
@@ -223,6 +303,34 @@ export function createAdminClient({
 
     /** 별을 본문과 반응 기록까지 지웁니다. 되돌릴 수 없습니다. */
     deleteStar: (id: string) => request<null>(starPath(id), { method: "DELETE" }),
+
+    listInvites: () => request<{ invites: Invite[] }>("/api/v1/admin/invites"),
+
+    createInvite: (input: InviteInput) =>
+      request<Invite>("/api/v1/admin/invites", { method: "POST", body: JSON.stringify(input) }),
+
+    updateInvite: (id: number, changes: InviteChanges) =>
+      request<Invite>(`/api/v1/admin/invites/${encodeURIComponent(String(id))}`, {
+        method: "PATCH",
+        body: JSON.stringify(changes),
+      }),
+
+    listFeedback({ status, page = 1, perPage = 30 }: { status?: "new" | "done" | null; page?: number; perPage?: number } = {}) {
+      const params = new URLSearchParams({ page: String(page), per_page: String(perPage) });
+      if (status) params.set("status", status);
+      return request<FeedbackList>(`/api/v1/admin/feedback?${params}`);
+    },
+
+    setFeedbackStatus: (id: number, status: "new" | "done") =>
+      request<FeedbackItem>(`/api/v1/admin/feedback/${encodeURIComponent(String(id))}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status }),
+      }),
+
+    deleteFeedback: (id: number) =>
+      request<null>(`/api/v1/admin/feedback/${encodeURIComponent(String(id))}`, { method: "DELETE" }),
+
+    metrics: (days = 14) => request<MetricsSummary>(`/api/v1/admin/metrics?days=${days}`),
 
     history({ wordId, page = 1, perPage = 30 }: { wordId?: number | null; page?: number; perPage?: number } = {}) {
       const params = new URLSearchParams({ page: String(page), per_page: String(perPage) });

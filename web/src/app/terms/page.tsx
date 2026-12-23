@@ -1,0 +1,126 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+
+import Pending from "@/components/Pending";
+import SiteFooter from "@/components/SiteFooter";
+import { DEFAULTS, PENDING } from "@/lib/legal";
+import { APP_NAME, APP_NAME_KO } from "@/lib/site";
+
+export const metadata: Metadata = {
+  title: `이용약관 · ${APP_NAME}`,
+  alternates: { canonical: "/terms" },
+};
+
+export default function TermsPage() {
+  return (
+    <main className="legal">
+      <Link href="/" className="back-link">
+        ← 우주로
+      </Link>
+      <h1>이용약관</h1>
+      <p className="muted">
+        시행일: <Pending value={PENDING.termsEffectiveDate} label="시행일" />
+      </p>
+
+      <h2>제1조 목적</h2>
+      <p>
+        이 약관은 {APP_NAME}({APP_NAME_KO}, 이하 &quot;서비스&quot;)를 쓰는 조건과 운영자·이용자의 권리와 책임을
+        정합니다.
+      </p>
+
+      <h2>제2조 용어</h2>
+      <ul>
+        <li>
+          <strong>별</strong>: 이용자가 올리는 200자 이내의 글.
+        </li>
+        <li>
+          <strong>살아 있는 별</strong>: 수명이 있는 별. 처음 10분 동안 보이고, 조회와 공감을 받으면 수명이 늘며, 수명이
+          끝나면 사라집니다.
+        </li>
+        <li>
+          <strong>영원히 남는 별</strong>: 점수가 기준에 닿아 별자리에 계속 남는 별.
+        </li>
+        <li>
+          <strong>익명 ID</strong>: 가입 없이 기기마다 하나씩 발급하는 임의 식별값.
+        </li>
+      </ul>
+
+      <h2>제3조 이용</h2>
+      <ol>
+        <li>가입 없이 쓸 수 있고, 처음 별을 띄우거나 공감할 때 익명 ID를 받습니다.</li>
+        <li>
+          베타 기간에는 초대 코드를 받은 사람만 별을 띄우고 공감·신고·의견 보내기를 할 수 있습니다. 둘러보기는 누구나 할 수
+          있습니다.
+        </li>
+        <li>서비스는 무료입니다.</li>
+      </ol>
+
+      <h2>제4조 별과 권리</h2>
+      <ol>
+        <li>
+          별의 권리는 쓴 사람에게 있습니다. 이용자는 서비스가 별을 화면에 보여 주고, 공유 링크와 미리보기 이미지로
+          퍼뜨리는 것을 허락합니다.
+        </li>
+        <li>
+          살아 있는 별은 수명이 끝나면 지워지고 되살릴 수 없습니다. 영원히 남는 별은 운영자가 지우기 전까지 남습니다.
+        </li>
+        <li>
+          작성자가 직접 별을 지우는 기능은 아직 없습니다. 지워야 할 별은{" "}
+          <Link href="/privacy">개인정보처리방침</Link>의 연락처로 알려 주세요.
+        </li>
+      </ol>
+
+      <h2>제5조 금지 행위</h2>
+      <ul>
+        <li>다른 사람의 개인정보(이름과 연락처, 주소, 사진 등)를 올리는 일</li>
+        <li>명예를 훼손하거나 모욕·괴롭힘·혐오를 담은 글</li>
+        <li>음란물, 불법 정보, 다른 사람의 저작권을 침해하는 글</li>
+        <li>익명 ID를 여러 개 받거나 자동화 도구를 써서 공감·신고·조회를 조작하는 일</li>
+        <li>초대 코드를 사고팔거나 공개된 곳에 퍼뜨리는 일</li>
+        <li>서비스를 공격하거나 정상 운영을 방해하는 일</li>
+      </ul>
+
+      <h2>제6조 별 관리</h2>
+      <ol>
+        <li>전화번호·이메일·주민등록번호 형태나 금칙어가 들어간 글은 띄우지 않습니다.</li>
+        <li>신고가 정해진 수에 닿은 별은 자동으로 가려집니다(블라인드).</li>
+        <li>
+          운영자는 제5조를 어긴 별, 권리 침해 신고를 받은 별, 법령상 지워야 하는 별을 신고 수와 관계없이 가리거나 지울 수
+          있습니다.
+        </li>
+        <li>
+          자기 권리를 침해당했다는 신고는 별 링크와 사유를 적어 연락처로 보내 주세요. 운영자는 확인하는 동안 별을 먼저
+          가릴 수 있습니다. <Pending value={PENDING.takedownDeadline} label="처리 기한" />
+        </li>
+        <li>자해·자살과 관련된 글을 쓰면 상담 전화(109) 안내를 함께 보여 줍니다.</li>
+      </ol>
+
+      <h2>제7조 서비스 변경과 중단</h2>
+      <p>
+        운영자는 서비스의 기능을 바꾸거나 멈출 수 있습니다. 서비스를 끝낼 때는{" "}
+        <Pending value={PENDING.shutdownNotice} label={`알림 기간, 초안 ${DEFAULTS.shutdownNotice}`} /> 전에 화면에
+        알리고, 남은 정보는 개인정보처리방침에 따라 지웁니다.
+      </p>
+
+      <h2>제8조 책임</h2>
+      <ol>
+        <li>별의 내용에 대한 책임은 쓴 사람에게 있습니다.</li>
+        <li>
+          운영자는 무료 서비스의 특성상 고의나 중대한 과실이 없는 한, 별이 사라지거나 서비스가 멈춰서 생긴 손해를 책임지지
+          않습니다.
+        </li>
+      </ol>
+
+      <h2>제9조 분쟁</h2>
+      <p>이 약관은 대한민국 법을 따릅니다. 분쟁은 민사소송법에 따른 관할 법원에서 다룹니다.</p>
+
+      <h2>부칙</h2>
+      <p>
+        이 약관은 <Pending value={PENDING.termsEffectiveDate} label="시행일" />
+        부터 적용합니다. 바꿀 때는 시행 7일 전부터 화면에 알립니다.
+      </p>
+
+      <SiteFooter />
+    </main>
+  );
+}

@@ -8,7 +8,7 @@
 
 export const PRIVACY_OFFICER = {
   name: "김보성",
-  email: "salter.admin@gmail.com",
+  email: "salstar.admin@gmail.com",
 };
 
 /** 개인정보처리방침 시행일 (초안에서 정함) */

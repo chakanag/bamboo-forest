@@ -1,0 +1,98 @@
+# SalStar 운영 배포 (서버 한 대에 Caddy + 웹 + API + Redis)
+#
+#   cp deploy/env.production.example .env.production   # 값 채우기 (커밋 금지)
+#   docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+#
+# 바깥에 열리는 포트는 Caddy의 80/443뿐입니다. Caddy가 Let's Encrypt 인증서를 자동으로 받고,
+# 같은 주소에서 /api/* 는 API로, 나머지는 웹으로 보냅니다 (CORS 설정이 필요 없음).
+# 자세한 순서는 deploy/DEPLOY.md를 보세요.
+
+name: salstar
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    # 바깥 포트는 보통 80/443 그대로 둡니다. (CI처럼 443이 이미 쓰이는 곳에서만 HTTPS_PORT 등을 바꿈)
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
+    environment:
+      SALSTAR_DOMAIN: ${SALSTAR_DOMAIN:?SALSTAR_DOMAIN을 .env.production에 넣어 주세요}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ./web
+      args:
+        NEXT_PUBLIC_API_URL: https://${SALSTAR_DOMAIN}
+        NEXT_PUBLIC_SITE_URL: https://${SALSTAR_DOMAIN}
+    restart: unless-stopped
+    environment:
+      # 공유 링크 미리보기는 서버 안에서 API를 바로 부릅니다.
+      API_URL_SERVER: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+
+  api:
+    build: .
+    restart: unless-stopped
+    env_file: .env.production
+    environment:
+      DEBUG: "False"
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD를 .env.production에 넣어 주세요}
+      ANON_TOKEN_SECRET: ${ANON_TOKEN_SECRET:?ANON_TOKEN_SECRET을 .env.production에 넣어 주세요}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD(12자 이상)를 .env.production에 넣어 주세요}
+      STAR_STORE_SQLITE_PATH: /app/data/stars.db
+      # Caddy 뒤에 있으므로 Caddy가 넣어 주는 X-Forwarded-For를 믿습니다.
+      TRUST_FORWARDED_FOR: "True"
+      ALLOWED_ORIGINS: https://${SALSTAR_DOMAIN}
+      TURNSTILE_ALLOWED_HOSTNAMES: ${SALSTAR_DOMAIN}
+    volumes:
+      - api_data:/app/data
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # 바깥 포트를 열지 않습니다. 별·속도 제한 키는 모두 만료 시간이 있어서,
+    # 메모리가 차면 만료 시간이 있는 키부터 비웁니다 (volatile-lru).
+    command:
+      - redis-server
+      - --requirepass
+      - ${REDIS_PASSWORD}
+      - --appendonly
+      - "yes"
+      - --maxmemory
+      - ${REDIS_MAXMEMORY:-256mb}
+      - --maxmemory-policy
+      - volatile-lru
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  caddy_data:
+  caddy_config:
+  api_data:
+  redis_data:

@@ -1,0 +1,44 @@
+# SalStar 리버스 프록시
+# SALSTAR_DOMAIN(예: salstar.app)의 DNS A 레코드가 이 서버를 가리키고 80/443이 열려 있으면
+# Caddy가 Let's Encrypt 인증서를 자동으로 받고 갱신합니다 (무료).
+# 인증서 만료 안내 메일을 받으려면 맨 위에 아래 블록을 넣으세요 (선택).
+# {
+# 	email you@example.com
+# }
+
+{$SALSTAR_DOMAIN} {
+	encode zstd gzip
+
+	# 실시간 갱신(SSE)은 버퍼링 없이 바로 흘려보냅니다.
+	handle /api/v1/stream* {
+		reverse_proxy api:8000 {
+			flush_interval -1
+		}
+	}
+
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}
+
+# www 주소도 쓰려면 www DNS 레코드를 만든 뒤 아래 주석을 푸세요.
+# 레코드 없이 켜 두면 Caddy가 www 인증서를 계속 받으려다 실패합니다.
+# www.{$SALSTAR_DOMAIN} {
+# 	redir https://{$SALSTAR_DOMAIN}{uri} permanent
+# }

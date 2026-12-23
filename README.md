@@ -114,7 +114,8 @@ bamboo-forest/
 │   ├── schemas/         # Pydantic DTOs
 │   └── services/        # Business Logic (Redis, AI)
 ├── docker-compose.yml   # Redis & Local Infra
-├── requirements.txt     # Python Dependencies
+├── requirements.txt     # Python Dependencies (운영)
+├── requirements-dev.txt # 테스트·린트 도구 포함
 └── .env                 # Environment Variables
 ```
 
@@ -134,7 +135,7 @@ Bash
 
 python -m venv venv
 source venv/bin/activate  # Windows: venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 ```
 
 2. **인프라 실행 (Redis)**
@@ -150,6 +151,19 @@ Bash
 uvicorn app.main:app --reload
 ```
 * Swagger API Docs: http://localhost:8000/docs
+
+## 6-1. 운영 배포 (Deploy)
+
+서버 한 대에 도커로 Caddy(HTTPS 자동) + 웹 + API + Redis를 띄웁니다.
+
+```bash
+cp deploy/env.production.example .env.production   # 꼭 넣을 값: 도메인, 토큰 키, 관리자·Redis 비밀번호
+docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+bash deploy/smoke-test.sh https://도메인
+```
+
+호스팅 후보별 비용, 도메인·HTTPS 연결 순서, 기존 nginx 서버에 붙이는 방법은 [deploy/DEPLOY.md](deploy/DEPLOY.md)를 보세요.
+PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 API 테스트, 웹 검사·빌드, 운영 묶음 스모크 테스트를 돌립니다.
 
 ## 7. 개발 로드맵 (Roadmap)
 [ ] Phase 1: MVP (Core Logic)

@@ -1,0 +1,15 @@
+# 서버에 이미 다른 리버스 프록시(nginx 등)가 80/443을 쓰고 있을 때 덧씌우는 파일
+#
+#   docker compose --env-file .env.production \
+#     -f docker-compose.prod.yml -f deploy/compose.no-caddy.yml up -d --build web api redis
+#
+# Caddy를 띄우지 않고, 웹(3000)과 API(8000)를 서버 안(127.0.0.1)에만 엽니다.
+# 기존 프록시에서 /api/ 는 127.0.0.1:8000, 나머지는 127.0.0.1:3000 으로 보내세요.
+# 예시는 deploy/nginx.example.conf 에 있습니다.
+services:
+  web:
+    ports:
+      - "127.0.0.1:3000:3000"
+  api:
+    ports:
+      - "127.0.0.1:8000:8000"

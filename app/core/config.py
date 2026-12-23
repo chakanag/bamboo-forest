@@ -50,9 +50,16 @@ class Settings(BaseSettings):
     supabase_key: Optional[str] = None
     supabase_service_role_key: Optional[str] = None
 
-    # OpenAI 설정
-    openai_api_key: str
+    # OpenAI 설정 (AI 태그 달기)
+    # 비워 두면 AI 태그 달기가 꺼집니다(기본, 비용 없음). 실제 키를 넣으면 글마다 OpenAI를 부릅니다.
+    openai_api_key: Optional[str] = None
     openai_model: str = "gpt-4o-mini"
+
+    @property
+    def ai_tagging_enabled(self) -> bool:
+        """실제 OpenAI 키가 있을 때만 AI 태그 달기를 켭니다 (.env.example의 자리표시 값은 무시)."""
+        key = (self.openai_api_key or "").strip()
+        return bool(key) and not key.startswith("your_")
 
     # 별 수명 규칙 (밝기 점수)
     # 별은 post_default_ttl초 동안 살고, 1인 1회 조회·공감이 점수를 올립니다.

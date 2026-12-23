@@ -118,8 +118,9 @@ async def create_post(
             post.content, tags=[], author_id=anon_id, content_type=post.content_type
         )
 
-        ai_service = AIService(redis_client)
-        background_tasks.add_task(ai_service.tag_post, post_data["id"], post_data["content"])
+        if settings.ai_tagging_enabled:
+            ai_service = AIService(redis_client)
+            background_tasks.add_task(ai_service.tag_post, post_data["id"], post_data["content"])
 
         await events.publish(redis_client, events.STAR_BORN, post_data)
 

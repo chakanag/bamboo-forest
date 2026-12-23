@@ -2,6 +2,8 @@
 .env
 .env.local
 .env.*.local
+.env.production
+.env.staging
 
 # ── 로컬 데이터 (영원히 남는 별 SQLite 등) ─────────────────────────────────────
 data/

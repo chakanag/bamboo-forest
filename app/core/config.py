@@ -85,10 +85,20 @@ class Settings(BaseSettings):
 
     # 속도 제한 (0이면 끔)
     rate_limit_token_per_hour: int = 20  # IP당 익명 토큰 발급
+    rate_limit_token_per_day: int = 50  # IP당 익명 토큰 발급 (하루)
     rate_limit_post_per_minute: int = 3  # 익명 ID당 별 작성
     rate_limit_post_per_hour: int = 30  # 익명 ID당 별 작성
     rate_limit_post_ip_per_minute: int = 10  # IP당 별 작성
     rate_limit_reaction_per_minute: int = 60  # 익명 ID당 공감·신고
+
+    # 같은 네트워크(IP)에서 한 별에 반영하는 반응 수 상한 (0이면 끔)
+    # 익명 토큰을 여러 개 받아 한 사람이 별을 영원히 남기거나 블라인드하지 못하게 합니다.
+    # 학교·회사처럼 IP를 여럿이 함께 쓰는 곳도 있어서 1보다 조금 크게 둡니다.
+    # 넘으면 조회는 세지 않고, 공감·신고는 반영하지 않은 채 안내 문구를 돌려줍니다.
+    reaction_ip_limit_view: int = 5
+    reaction_ip_limit_recommend: int = 3
+    reaction_ip_limit_report: int = 3
+    reaction_ip_window: int = 604800  # 7일
 
     # 글 모더레이션 (별을 띄우기 전에 검사)
     # 개인정보 패턴과 금칙어(관리자 화면에서 관리) 검사는 항상 서버 안에서 합니다(비용 없음).

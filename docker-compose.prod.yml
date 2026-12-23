@@ -9,10 +9,19 @@
 
 name: salstar
 
+# 컨테이너 로그(Caddy 접속 기록 포함)는 컨테이너마다 10MB씩 5개까지만 두고 오래된 것부터 지웁니다.
+# 그대로 두면 접속 IP가 담긴 로그가 끝없이 쌓여 디스크를 채우고, 보관 기간도 정할 수 없습니다.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
+    logging: *default-logging
     # 바깥 포트는 보통 80/443 그대로 둡니다. (CI처럼 443이 이미 쓰이는 곳에서만 HTTPS_PORT 등을 바꿈)
     ports:
       - "${HTTP_PORT:-80}:80"
@@ -31,6 +40,7 @@ services:
         condition: service_healthy
 
   web:
+    logging: *default-logging
     build:
       context: ./web
       args:
@@ -47,6 +57,7 @@ services:
   api:
     build: .
     restart: unless-stopped
+    logging: *default-logging
     env_file: .env.production
     environment:
       DEBUG: "False"
@@ -69,6 +80,7 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    logging: *default-logging
     # 바깥 포트를 열지 않습니다. 별·속도 제한 키는 모두 만료 시간이 있어서,
     # 메모리가 차면 만료 시간이 있는 키부터 비웁니다 (volatile-lru).
     command:

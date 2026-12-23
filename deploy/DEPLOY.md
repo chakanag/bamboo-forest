@@ -155,6 +155,35 @@ docker image prune -f
   ```
 - 사라지는 별은 Redis에만 있어 원래 백업 대상이 아닙니다.
 - Lightsail 자동 스냅샷을 켜면 서버 전체가 백업되지만 용량에 따라 요금이 붙습니다.
+- 백업 파일에도 별 본문과 익명 ID가 들어 있습니다. 내 컴퓨터로 받았다면 안전한 곳에 두고,
+  관리자가 지운 별은 백업에서도 지워지도록 오래된 백업은 정해 둔 기간이 지나면 지우세요.
+
+### 서버 보안 점검 (운영자가 직접)
+
+코드가 바꿀 수 없는 서버 설정입니다. 처음 한 번 확인해 두세요.
+
+1. **SSH는 내 IP에서만**: Lightsail 콘솔 → 인스턴스 → 네트워킹 → IPv4 방화벽에서 SSH(22) 규칙의
+   "IP 주소로 제한"을 켜고 지금 내 IP만 넣습니다. IP가 자주 바뀌면 Lightsail 브라우저 SSH를 쓰거나,
+   접속할 때만 잠깐 여는 방법도 있습니다. HTTP(80)·HTTPS(443)는 모두에게 열어 둡니다.
+2. **비밀번호 로그인 꺼짐 확인** (Lightsail 기본은 꺼짐, 키로만 접속):
+   ```bash
+   sudo sshd -T | grep -Ei '^(passwordauthentication|permitrootlogin)'
+   # passwordauthentication no, permitrootlogin no 또는 without-password 이면 됩니다.
+   ```
+3. **보안 업데이트 자동 설치** (Amazon Linux 2023):
+   ```bash
+   sudo dnf install -y dnf-automatic
+   sudo sed -i 's/^upgrade_type.*/upgrade_type = security/; s/^apply_updates.*/apply_updates = yes/' /etc/dnf/automatic.conf
+   sudo systemctl enable --now dnf-automatic.timer
+   ```
+   커널 업데이트는 재부팅해야 적용됩니다. 가끔 `sudo dnf needs-restarting -r`로 확인하세요.
+4. **열린 포트 확인**: `sudo ss -tlnp`에 바깥 주소(0.0.0.0)로 열린 것이 22, 80, 443뿐이어야 합니다.
+   Redis(6379)와 API(8000)는 컨테이너 안에만 있어야 합니다.
+5. **비밀 값 파일 권한**: `ls -l .env.production`이 `-rw-------`(600)인지 확인합니다.
+   관리자 비밀번호를 바꾸려면 이 파일의 `ADMIN_PASSWORD`를 고치고 `up -d`를 다시 실행합니다(기존 관리자 세션은 모두 끝남).
+6. **로그 보관**: 컨테이너 로그(접속 IP가 담긴 Caddy 접속 기록 포함)는 컨테이너마다 10MB × 5개까지만
+   남고 오래된 것부터 지워집니다(`docker-compose.prod.yml`의 `logging`). 이 설정은 컨테이너를 다시
+   만들 때 적용되므로, 업데이트 후 `up -d`로 다시 띄우면 됩니다.
 
 ---
 
@@ -172,6 +201,6 @@ compose가 알아서 넣는 값: `DEBUG=False`, `REDIS_HOST=redis`, `TRUST_FORWA
 
 ## 5. 아직 남은 것 (배포 후)
 
-- 모니터링: 무료 외부 감시 서비스로 `https://도메인/` 확인, `docker compose logs` 보존 기간 정하기
+- 모니터링: 무료 외부 감시 서비스로 `https://도메인/` 확인 (로그는 용량 기준으로 순환됨)
 - 이미지를 CI에서 빌드해 GHCR에 올리고 서버는 받기만 하기 (작은 서버의 빌드 부담 줄이기)
 - Supabase로 옮길지 결정 (지금은 SQLite로 충분)

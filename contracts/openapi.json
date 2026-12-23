@@ -71,6 +71,74 @@
         "title": "AdminSessionResponse",
         "type": "object"
       },
+      "AdminStar": {
+        "description": "관리자가 보는 별: 블라인드된 별도 본문을 보여 줍니다.",
+        "properties": {
+          "content": {
+            "description": "본문 (블라인드돼도 그대로)",
+            "title": "Content",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "location": {
+            "description": "live: 살아 있는 별(Redis), permanent: 영구 저장소",
+            "enum": [
+              "live",
+              "permanent"
+            ],
+            "title": "Location",
+            "type": "string"
+          },
+          "recommendations": {
+            "default": 0,
+            "title": "Recommendations",
+            "type": "integer"
+          },
+          "reports": {
+            "default": 0,
+            "title": "Reports",
+            "type": "integer"
+          },
+          "score": {
+            "default": 0,
+            "title": "Score",
+            "type": "integer"
+          },
+          "status": {
+            "description": "active, blinded, permanent",
+            "title": "Status",
+            "type": "string"
+          },
+          "ttl_seconds": {
+            "default": 0,
+            "description": "남은 수명 (초), 영원히 남는 별은 0",
+            "title": "Ttl Seconds",
+            "type": "integer"
+          },
+          "views": {
+            "default": 0,
+            "title": "Views",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "content",
+          "created_at",
+          "status",
+          "location"
+        ],
+        "title": "AdminStar",
+        "type": "object"
+      },
       "AnonTokenRequest": {
         "description": "익명 토큰 발급 요청 (본문은 선택)\n\n서버에서 사람 확인이 켜져 있으면 Turnstile 위젯이 준 응답 토큰을 담아 보냅니다.",
         "properties": {
@@ -959,6 +1027,13 @@
       },
       "ValidationError": {
         "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
           "loc": {
             "items": {
               "anyOf": [
@@ -1429,6 +1504,101 @@
         ]
       }
     },
+    "/api/v1/admin/stars/{post_id}": {
+      "delete": {
+        "description": "별 지우기. 살아 있는 별과 영원히 남는 별 모두 본문과 반응 기록까지 지웁니다.",
+        "operationId": "delete_star_api_v1_admin_stars__post_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Post Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "없음 (사라졌거나 이미 지워짐)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Delete Star",
+        "tags": [
+          "admin"
+        ]
+      },
+      "get": {
+        "description": "별 하나 확인 (블라인드된 별도 본문을 보여 줍니다. 조회수는 오르지 않습니다)",
+        "operationId": "get_star_for_admin_api_v1_admin_stars__post_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Post Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminStar"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "없음 (사라졌거나 지워짐)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Get Star For Admin",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/auth/anonymous": {
       "post": {
         "description": "익명 토큰 발급. 기기에 저장해 두고 Authorization: Bearer 헤더로 보내세요.",
@@ -1732,7 +1902,7 @@
     },
     "/api/v1/posts/{post_id}": {
       "get": {
-        "description": "별 상세. 토큰이 있으면 익명 ID당 한 번 조회수와 점수가 오릅니다.",
+        "description": "별 상세. 토큰이 있으면 익명 ID당 한 번 조회수와 점수가 오릅니다.\n같은 네트워크에서 이 별의 조회가 이미 여러 번 반영됐으면 별만 보여 주고 세지 않습니다.",
         "operationId": "get_post_api_v1_posts__post_id__get",
         "parameters": [
           {
@@ -1780,7 +1950,7 @@
     },
     "/api/v1/posts/{post_id}/recommend": {
       "post": {
-        "description": "공감. 익명 ID당 한 번만 반영되고, 공감마다 밝기 점수가 올라 수명이 늘어납니다.\n점수가 기준에 닿으면 영원히 남는 별이 됩니다.",
+        "description": "공감. 익명 ID당 한 번만 반영되고, 공감마다 밝기 점수가 올라 수명이 늘어납니다.\n점수가 기준에 닿으면 영원히 남는 별이 됩니다.\n같은 네트워크(IP)에서 한 별에 반영하는 공감 수에는 상한이 있습니다.",
         "operationId": "recommend_post_api_v1_posts__post_id__recommend_post",
         "parameters": [
           {
@@ -1828,7 +1998,7 @@
     },
     "/api/v1/posts/{post_id}/report": {
       "post": {
-        "description": "신고. 익명 ID당 한 번만 셉니다. 기준 수에 닿으면 블라인드됩니다.",
+        "description": "신고. 익명 ID당 한 번만 셉니다. 기준 수에 닿으면 블라인드됩니다.\n같은 네트워크(IP)에서 한 별에 반영하는 신고 수에는 상한이 있습니다.",
         "operationId": "report_post_api_v1_posts__post_id__report_post",
         "parameters": [
           {

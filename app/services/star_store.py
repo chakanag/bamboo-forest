@@ -63,6 +63,10 @@ class StarStore(Protocol):
         """1인 1회 반응을 기록합니다. 블라인드된 별에는 신고만 받습니다."""
         ...
 
+    async def delete_star(self, star_id: str) -> bool:
+        """별과 반응 기록을 지웁니다(관리자 삭제). 있었으면 True."""
+        ...
+
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -146,6 +150,14 @@ class SqliteStarStore:
 
     async def get_star(self, star_id: str) -> Optional[dict]:
         return await asyncio.to_thread(self._get_sync, star_id)
+
+    def _delete_sync(self, star_id: str) -> bool:
+        with self._lock, self._conn:
+            self._conn.execute("DELETE FROM star_reactions WHERE star_id = ?", (star_id,))
+            return self._conn.execute("DELETE FROM stars WHERE id = ?", (star_id,)).rowcount > 0
+
+    async def delete_star(self, star_id: str) -> bool:
+        return await asyncio.to_thread(self._delete_sync, star_id)
 
     def _list_sync(self, page: int, per_page: int) -> tuple[list[dict], int]:
         offset = (page - 1) * per_page
@@ -260,6 +272,14 @@ class SupabaseStarStore:
 
     async def get_star(self, star_id: str) -> Optional[dict]:
         return await asyncio.to_thread(self._get_sync, star_id)
+
+    def _delete_sync(self, star_id: str) -> bool:
+        # star_reactions는 on delete cascade로 함께 지워집니다.
+        res = self._client.table("stars").delete().eq("id", star_id).execute()
+        return bool(res.data)
+
+    async def delete_star(self, star_id: str) -> bool:
+        return await asyncio.to_thread(self._delete_sync, star_id)
 
     def _list_sync(self, page: int, per_page: int) -> tuple[list[dict], int]:
         offset = (page - 1) * per_page

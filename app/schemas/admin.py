@@ -114,3 +114,20 @@ class BlockedWordEventListResponse(BaseModel):
     total: int
     page: int
     per_page: int
+
+
+class AdminStar(BaseModel):
+    """관리자가 보는 별: 블라인드된 별도 본문을 보여 줍니다."""
+
+    id: str
+    content: str = Field(..., description="본문 (블라인드돼도 그대로)")
+    created_at: datetime
+    status: str = Field(..., description="active, blinded, permanent")
+    location: Literal["live", "permanent"] = Field(
+        ..., description="live: 살아 있는 별(Redis), permanent: 영구 저장소"
+    )
+    views: int = 0
+    recommendations: int = 0
+    reports: int = 0
+    score: int = 0
+    ttl_seconds: int = Field(0, description="남은 수명 (초), 영원히 남는 별은 0")

@@ -63,6 +63,7 @@ async def create_anonymous_token(
     await enforce(
         redis_client,
         Rule("token", ip_hash, settings.rate_limit_token_per_hour, 3600),
+        Rule("token:d", ip_hash, settings.rate_limit_token_per_day, 86400),
     )
 
     if settings.turnstile_enabled:

@@ -35,6 +35,7 @@ from app.schemas.post import (
     SupportNotice,
 )
 from app.services import events
+from app.services import ip_quota
 from app.services import redis_service as rs
 from app.services.ai_service import AIService
 from app.services.blocklist_store import BlocklistStore
@@ -48,6 +49,12 @@ router = APIRouter(prefix="/api/v1/posts", tags=["posts"])
 settings = get_settings()
 
 NOT_FOUND_DETAIL = "게시글을 찾을 수 없습니다."
+NETWORK_RECOMMEND_MESSAGE = (
+    "같은 네트워크에서 이 별에 공감한 사람이 많아서 이번 공감은 반영하지 않았어요."
+)
+NETWORK_REPORT_MESSAGE = (
+    "같은 네트워크에서 이 별을 신고한 사람이 많아서 이번 신고는 반영하지 않았어요."
+)
 
 
 def _not_found() -> HTTPException:
@@ -175,6 +182,19 @@ async def get_permanent_posts(
         raise _server_error("영원히 남는 별 목록 조회에 실패했습니다.")
 
 
+async def _current_post(
+    redis_service: RedisService, store: StarStore, post_id: str
+) -> PostResponse:
+    """반응을 반영하지 않을 때 돌려줄 지금 상태. 없으면 404입니다."""
+    post = await redis_service.get_post(post_id)
+    if post:
+        return PostResponse(**post)
+    star = await store.get_star(post_id)
+    if star is None:
+        raise _not_found()
+    return PostResponse(**star_to_post(star))
+
+
 async def _settle_promotion(redis_service: RedisService, store: StarStore, post_id: str) -> None:
     """승격된 별을 바로 영구 저장소로 옮겨 봅니다. 실패해도 정리 주기에 다시 시도됩니다."""
     await migrate_promoted(redis_service, store, [post_id])
@@ -213,15 +233,24 @@ async def _publish_permanent(
 async def get_post(
     post_id: str,
     anon_id: Optional[str] = Depends(optional_anon),
+    ip_hash: str = Depends(client_ip_hash),
     redis_client: redis.Redis = Depends(get_redis),
     store: StarStore = Depends(get_star_store),
 ):
-    """별 상세. 토큰이 있으면 익명 ID당 한 번 조회수와 점수가 오릅니다."""
+    """
+    별 상세. 토큰이 있으면 익명 ID당 한 번 조회수와 점수가 오릅니다.
+    같은 네트워크에서 이 별의 조회가 이미 여러 번 반영됐으면 별만 보여 주고 세지 않습니다.
+    """
     try:
         redis_service = RedisService(redis_client)
 
+        if anon_id and not await ip_quota.has_room(redis_client, "view", post_id, ip_hash):
+            anon_id = None
+
         if anon_id:
             engagement = await redis_service.view_post(post_id, anon_id)
+            if engagement.code == rs.OK:
+                await ip_quota.record(redis_client, "view", post_id, ip_hash)
             if engagement.promoted or engagement.code == rs.PENDING_PERMANENT:
                 await _settle_promotion(redis_service, store, post_id)
             if engagement.promoted:
@@ -241,6 +270,7 @@ async def get_post(
         if anon_id:
             viewed = await store.react(post_id, anon_id, "view", settings.report_blind_threshold)
             if viewed.found and not viewed.duplicate:
+                await ip_quota.record(redis_client, "view", post_id, ip_hash)
                 await events.publish(
                     redis_client, events.STAR_UPDATED, {"id": post_id, "views": viewed.views}
                 )
@@ -260,17 +290,32 @@ async def get_post(
 async def recommend_post(
     post_id: str,
     anon_id: str = Depends(require_anon),
+    ip_hash: str = Depends(client_ip_hash),
     redis_client: redis.Redis = Depends(get_redis),
     store: StarStore = Depends(get_star_store),
 ):
     """
     공감. 익명 ID당 한 번만 반영되고, 공감마다 밝기 점수가 올라 수명이 늘어납니다.
     점수가 기준에 닿으면 영원히 남는 별이 됩니다.
+    같은 네트워크(IP)에서 한 별에 반영하는 공감 수에는 상한이 있습니다.
     """
     await _reaction_limit(redis_client, anon_id)
     try:
         redis_service = RedisService(redis_client)
+        if not await ip_quota.has_room(redis_client, "recommend", post_id, ip_hash):
+            current = await _current_post(redis_service, store, post_id)
+            return PostRecommendResponse(
+                success=False,
+                recommendations=current.recommendations,
+                ttl_seconds=current.ttl_seconds,
+                score=current.score,
+                brightness=current.brightness,
+                is_permanent=current.status == PostStatus.PERMANENT,
+                message=NETWORK_RECOMMEND_MESSAGE,
+            )
         result = await redis_service.recommend_post(post_id, anon_id)
+        if result.code == rs.OK:
+            await ip_quota.record(redis_client, "recommend", post_id, ip_hash)
 
         if result.code == rs.BLINDED:
             return PostRecommendResponse(
@@ -319,6 +364,8 @@ async def recommend_post(
         stored = await store.react(post_id, anon_id, "recommend", settings.report_blind_threshold)
         if not stored.found:
             raise _not_found()
+        if not stored.duplicate and stored.status != PostStatus.BLINDED.value:
+            await ip_quota.record(redis_client, "recommend", post_id, ip_hash)
         if stored.status == PostStatus.BLINDED.value:
             return PostRecommendResponse(
                 success=False,
@@ -363,14 +410,25 @@ def _report_message(newly_blinded: bool, duplicate: bool) -> str:
 async def report_post(
     post_id: str,
     anon_id: str = Depends(require_anon),
+    ip_hash: str = Depends(client_ip_hash),
     redis_client: redis.Redis = Depends(get_redis),
     store: StarStore = Depends(get_star_store),
 ):
-    """신고. 익명 ID당 한 번만 셉니다. 기준 수에 닿으면 블라인드됩니다."""
+    """
+    신고. 익명 ID당 한 번만 셉니다. 기준 수에 닿으면 블라인드됩니다.
+    같은 네트워크(IP)에서 한 별에 반영하는 신고 수에는 상한이 있습니다.
+    """
     await _reaction_limit(redis_client, anon_id)
     try:
         redis_service = RedisService(redis_client)
+        if not await ip_quota.has_room(redis_client, "report", post_id, ip_hash):
+            current = await _current_post(redis_service, store, post_id)
+            return PostReportResponse(
+                success=False, reports=current.reports, message=NETWORK_REPORT_MESSAGE
+            )
         outcome = await redis_service.report_post(post_id, anon_id)
+        if outcome.code == rs.OK:
+            await ip_quota.record(redis_client, "report", post_id, ip_hash)
 
         if outcome.code in (rs.OK, rs.DUPLICATE):
             duplicate = outcome.code == rs.DUPLICATE
@@ -392,6 +450,8 @@ async def report_post(
         stored = await store.react(post_id, anon_id, "report", settings.report_blind_threshold)
         if not stored.found:
             raise _not_found()
+        if not stored.duplicate:
+            await ip_quota.record(redis_client, "report", post_id, ip_hash)
         if stored.newly_blinded:
             logger.warning(f"영원히 남는 별 블라인드됨: {post_id}")
             await events.publish(redis_client, events.STAR_BLINDED, {"id": post_id})

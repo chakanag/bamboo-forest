@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { ApiError, TOKEN_STORAGE_KEY } from "./api";
-import { ADMIN_TOKEN_STORAGE_KEY, createAdminClient, describeEvent } from "./admin";
+import {
+  ADMIN_TOKEN_STORAGE_KEY,
+  createAdminClient,
+  describeEvent,
+  starIdFromInput,
+} from "./admin";
 
 function memoryStorage(initial: Record<string, string> = {}) {
   const data = new Map(Object.entries(initial));
@@ -145,5 +150,49 @@ describe("이력 문장", () => {
     [{ action: "update", before: snap("a말"), after: snap("b말", true, "메모") }, '"a말" → "b말", 메모 바꿈'],
   ] as const)("%j", (event, expected) => {
     expect(describeEvent({ ...base, ...event })).toBe(expected);
+  });
+});
+
+describe("별 지우기", () => {
+  it("별 ID나 공유 링크에서 ID를 꺼낸다", () => {
+    expect(starIdFromInput(" post_abc123 ")).toBe("post_abc123");
+    expect(starIdFromInput("https://salstar.app/star/post_abc123")).toBe("post_abc123");
+    expect(starIdFromInput("https://salstar.app/star/post_abc123?from=share#top")).toBe(
+      "post_abc123",
+    );
+    expect(starIdFromInput("")).toBeNull();
+    expect(starIdFromInput("post abc")).toBeNull();
+    expect(starIdFromInput("https://salstar.app/star/../admin")).toBeNull();
+  });
+
+  it("관리자 토큰으로 별을 확인하고 지운다", async () => {
+    const storage = memoryStorage({ [ADMIN_TOKEN_STORAGE_KEY]: "adm1.x" });
+    const star = {
+      id: "post_abc",
+      content: "가려진 글",
+      created_at: "2026-12-23T00:00:00Z",
+      status: "blinded",
+      location: "live",
+      views: 1,
+      recommendations: 0,
+      reports: 50,
+      score: 1,
+      ttl_seconds: 100,
+    };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(json(200, star))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const admin = createAdminClient({ baseUrl: "http://api", storage, fetch: fetchMock });
+
+    expect(await admin.getStar("post_abc")).toEqual(star);
+    await admin.deleteStar("post_abc");
+
+    const [getUrl, getInit] = fetchMock.mock.calls[0];
+    expect(getUrl).toBe("http://api/api/v1/admin/stars/post_abc");
+    expect(new Headers(getInit.headers).get("Authorization")).toBe("Bearer adm1.x");
+    const [delUrl, delInit] = fetchMock.mock.calls[1];
+    expect(delUrl).toBe("http://api/api/v1/admin/stars/post_abc");
+    expect(delInit.method).toBe("DELETE");
   });
 });

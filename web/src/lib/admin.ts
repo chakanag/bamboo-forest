@@ -58,6 +58,40 @@ export interface BlockedWordEventList {
   per_page: number;
 }
 
+/** 관리자가 보는 별 (블라인드돼도 본문이 보임) */
+export interface AdminStar {
+  id: string;
+  content: string;
+  created_at: string;
+  status: string;
+  location: "live" | "permanent";
+  views: number;
+  recommendations: number;
+  reports: number;
+  score: number;
+  ttl_seconds: number;
+}
+
+const STAR_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * 별 ID나 공유 링크(…/star/post_abc)에서 별 ID를 꺼냅니다. 알아볼 수 없으면 null.
+ */
+export function starIdFromInput(input: string): string | null {
+  const text = input.trim();
+  if (!text) return null;
+  const fromLink = text.match(/\/star\/([^/?#\s]+)/);
+  let candidate = text;
+  if (fromLink) {
+    try {
+      candidate = decodeURIComponent(fromLink[1]);
+    } catch {
+      return null;
+    }
+  }
+  return STAR_ID.test(candidate) ? candidate : null;
+}
+
 export interface WordQuery {
   q?: string;
   active?: boolean | null;
@@ -146,6 +180,7 @@ export function createAdminClient({
     return body as T;
   }
 
+  const starPath = (id: string) => `/api/v1/admin/stars/${encodeURIComponent(id)}`;
   const wordPath = (id: number) => `/api/v1/admin/blocked-words/${encodeURIComponent(String(id))}`;
 
   return {
@@ -183,6 +218,11 @@ export function createAdminClient({
       request<BlockedWord>(wordPath(id), { method: "PATCH", body: JSON.stringify(changes) }),
 
     deleteWord: (id: number) => request<null>(wordPath(id), { method: "DELETE" }),
+
+    getStar: (id: string) => request<AdminStar>(starPath(id)),
+
+    /** 별을 본문과 반응 기록까지 지웁니다. 되돌릴 수 없습니다. */
+    deleteStar: (id: string) => request<null>(starPath(id), { method: "DELETE" }),
 
     history({ wordId, page = 1, perPage = 30 }: { wordId?: number | null; page?: number; perPage?: number } = {}) {
       const params = new URLSearchParams({ page: String(page), per_page: String(perPage) });

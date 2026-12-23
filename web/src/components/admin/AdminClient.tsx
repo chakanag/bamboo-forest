@@ -4,10 +4,12 @@ import { type FormEvent, useEffect, useMemo, useState } from "react";
 
 import {
   type AdminSession,
+  type AdminStar,
   type BlockedWord,
   type BlockedWordEvent,
   createAdminClient,
   describeEvent,
+  starIdFromInput,
 } from "@/lib/admin";
 import { API_URL, ApiError } from "@/lib/api";
 import { APP_NAME } from "@/lib/site";
@@ -26,7 +28,7 @@ function formatTime(iso: string): string {
     : d.toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "short" });
 }
 
-/** 관리자 화면: 로그인 → 금칙어 관리와 변경 이력 */
+/** 관리자 화면: 로그인 → 별 지우기, 금칙어 관리와 변경 이력 */
 export default function AdminClient() {
   const [session, setSession] = useState<AdminSession | null>(null);
   const [checking, setChecking] = useState(true);
@@ -79,7 +81,10 @@ export default function AdminClient() {
         )}
       </header>
       {session ? (
-        <BlockedWords admin={admin} />
+        <>
+          <StarRemoval admin={admin} />
+          <BlockedWords admin={admin} />
+        </>
       ) : (
         <LoginForm onLogin={(password, name) => admin.login(password, name).then(setSession)} />
       )}
@@ -271,6 +276,97 @@ function BlockedWords({ admin }: { admin: Admin }) {
         onShowAll={() => setHistoryFor(null)}
       />
     </div>
+  );
+}
+
+const STATUS_LABEL: Record<string, string> = {
+  active: "살아 있음",
+  blinded: "블라인드됨",
+  permanent: "영원히 남는 별",
+};
+
+/** 별 하나를 ID나 링크로 찾아 확인한 뒤 지웁니다 (개인정보 노출, 권리 침해 신고 등). */
+function StarRemoval({ admin }: { admin: Admin }) {
+  const [input, setInput] = useState("");
+  const [star, setStar] = useState<AdminStar | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  async function find(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    setStar(null);
+    const id = starIdFromInput(input);
+    if (!id) {
+      setError("별 ID(post_…)나 별 공유 링크를 넣어 주세요.");
+      return;
+    }
+    setBusy(true);
+    try {
+      setStar(await admin.getStar(id));
+    } catch (err) {
+      setError(message(err, "별을 불러오지 못했어요."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (!star) return;
+    const ok = window.confirm(
+      "이 별을 본문과 반응 기록까지 지울까요? 되돌릴 수 없어요.",
+    );
+    if (!ok) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await admin.deleteStar(star.id);
+      setNotice(`${star.id}을(를) 지웠어요.`);
+      setStar(null);
+      setInput("");
+    } catch (err) {
+      setError(message(err, "지우지 못했어요."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="admin-card admin-stars">
+      <h2>별 지우기</h2>
+      <p className="muted admin-help">
+        개인정보가 담긴 글이나 권리 침해·불법 정보 신고처럼 신고 수를 기다릴 수 없을 때 써요.
+        살아 있는 별과 영원히 남는 별 모두 본문과 반응 기록까지 지워요.
+      </p>
+      <form className="admin-toolbar" onSubmit={find}>
+        <input
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          placeholder="별 ID 또는 공유 링크"
+          aria-label="별 ID 또는 공유 링크"
+          maxLength={300}
+        />
+        <button type="submit" disabled={busy || !input.trim()}>
+          찾기
+        </button>
+      </form>
+      {error && <p className="notice error" role="alert">{error}</p>}
+      {notice && <p className="notice" role="status">{notice}</p>}
+      {star && (
+        <div className="admin-star">
+          <p className="admin-star-content">{star.content || "(본문 없음)"}</p>
+          <p className="muted admin-meta">
+            {STATUS_LABEL[star.status] ?? star.status} · {formatTime(star.created_at)} · 공감{" "}
+            {star.recommendations} · 신고 {star.reports}
+          </p>
+          <button className="danger" onClick={remove} disabled={busy}>
+            이 별 지우기
+          </button>
+        </div>
+      )}
+    </section>
   );
 }
 

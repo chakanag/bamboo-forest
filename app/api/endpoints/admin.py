@@ -1,8 +1,11 @@
 """
-관리자 API (금칙어 관리)
+관리자 API (금칙어 관리, 별 삭제)
 
 - POST /api/v1/admin/session: 관리자 비밀번호로 로그인해 세션 토큰을 받습니다.
 - 금칙어 목록·추가·수정·삭제와 변경 이력은 관리자 세션 토큰이 필요합니다.
+- GET/DELETE /api/v1/admin/stars/{id}: 별 하나를 확인하고 지웁니다. 개인정보가 담긴 글,
+  권리 침해 신고, 불법 정보처럼 신고 수를 기다릴 수 없을 때 씁니다. 살아 있는 별과
+  영원히 남는 별 모두 본문과 반응 기록까지 지웁니다(되돌릴 수 없음).
 
 금칙어가 바뀌면 Redis의 버전 값을 올려 모든 API 프로세스가 다음 글부터 새 목록으로
 검사합니다.
@@ -12,31 +15,37 @@ from datetime import datetime, timezone
 from typing import Optional
 
 import redis.asyncio as redis
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response, status
 from loguru import logger
 
-from app.api.deps import client_ip_hash, get_blocklist_store, require_admin
+from app.api.deps import client_ip_hash, get_blocklist_store, get_star_store, require_admin
 from app.core.admin import AdminSession, admin_enabled, check_password, issue_admin_token
 from app.core.config import get_redis, get_settings
 from app.schemas.admin import (
     AdminLoginRequest,
     AdminSessionInfo,
     AdminSessionResponse,
+    AdminStar,
     BlockedWord,
     BlockedWordCreate,
     BlockedWordEventListResponse,
     BlockedWordListResponse,
     BlockedWordUpdate,
 )
+from app.services import events
 from app.services.blocklist_store import BlocklistStore, DuplicateWordError
 from app.services.moderation import Moderator, bump_blocklist_version, get_moderator, normalize
 from app.services.rate_limit import Rule, enforce
+from app.services.redis_service import RedisService
+from app.services.star_store import StarStore
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
 settings = get_settings()
 
 MIN_NORMALIZED_LENGTH = 2
 NOT_FOUND_DETAIL = "금칙어를 찾을 수 없어요."
+STAR_NOT_FOUND_DETAIL = "별을 찾을 수 없어요. 이미 사라졌거나 지워졌을 수 있어요."
+STAR_ID_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
 DUPLICATE_DETAIL = "같은 금칙어가 이미 있어요. (띄어쓰기·기호·대소문자는 같은 것으로 봐요)"
 
 
@@ -44,7 +53,7 @@ def _normalized_or_422(word: str) -> str:
     normalized = normalize(word)
     if len(normalized) < MIN_NORMALIZED_LENGTH:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=(
                 "금칙어는 기호를 빼고 두 글자 이상이어야 해요. "
                 "한 글자는 너무 많은 글을 막아서 받지 않아요."
@@ -208,3 +217,55 @@ async def list_blocked_word_history(
     """금칙어 변경 이력 (최신 먼저)"""
     events, total = await store.list_events(word_id, page, per_page)
     return BlockedWordEventListResponse(events=events, total=total, page=page, per_page=per_page)
+
+
+@router.get(
+    "/stars/{post_id}",
+    response_model=AdminStar,
+    responses={404: {"description": "없음 (사라졌거나 지워짐)"}},
+)
+async def get_star_for_admin(
+    post_id: str = Path(..., pattern=STAR_ID_PATTERN),
+    _: AdminSession = Depends(require_admin),
+    redis_client: redis.Redis = Depends(get_redis),
+    store: StarStore = Depends(get_star_store),
+):
+    """별 하나 확인 (블라인드된 별도 본문을 보여 줍니다. 조회수는 오르지 않습니다)"""
+    post = await RedisService(redis_client).get_post_raw(post_id)
+    if post is not None:
+        return AdminStar(**post, location="live")
+    star = await store.get_star(post_id)
+    if star is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=STAR_NOT_FOUND_DETAIL)
+    return AdminStar(
+        id=star["id"],
+        content=star.get("content", ""),
+        created_at=star["created_at"],
+        status=star.get("status", "permanent"),
+        location="permanent",
+        views=int(star.get("views", 0)),
+        recommendations=int(star.get("recommendations", 0)),
+        reports=int(star.get("reports", 0)),
+        score=int(star.get("score", 0)),
+    )
+
+
+@router.delete(
+    "/stars/{post_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={404: {"description": "없음 (사라졌거나 이미 지워짐)"}},
+)
+async def delete_star(
+    post_id: str = Path(..., pattern=STAR_ID_PATTERN),
+    admin: AdminSession = Depends(require_admin),
+    redis_client: redis.Redis = Depends(get_redis),
+    store: StarStore = Depends(get_star_store),
+):
+    """별 지우기. 살아 있는 별과 영원히 남는 별 모두 본문과 반응 기록까지 지웁니다."""
+    removed_live = await RedisService(redis_client).remove_post(post_id)
+    removed_permanent = await store.delete_star(post_id)
+    if not (removed_live or removed_permanent):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=STAR_NOT_FOUND_DETAIL)
+    await events.publish(redis_client, events.STAR_FADED, {"id": post_id})
+    logger.info(f"관리자 별 삭제 {post_id} ({admin.name})")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

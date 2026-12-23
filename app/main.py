@@ -16,6 +16,7 @@ from app.api.endpoints.admin import router as admin_router
 from app.api.endpoints.auth import router as auth_router
 from app.api.endpoints.posts import router as posts_router
 from app.core.config import get_settings, close_connections, logger
+from app.core.security_headers import SecurityHeadersMiddleware
 from app.api.endpoints.stream import router as stream_router
 from app.services import events
 from app.services.lifecycle import migrate_promoted
@@ -88,15 +89,16 @@ app = FastAPI(
 # CORS 미들웨어 설정
 # 개발(debug) 환경: 모든 오리진 허용 (로컬 프론트 개발 서버 포트가 매번 다를 수 있음)
 # 프로덕션: .env의 ALLOWED_ORIGINS만 허용
+# 인증은 Authorization 헤더(Bearer)로만 하고 쿠키를 쓰지 않으므로 credentials는 끕니다.
 _cors_origins = ["*"] if settings.debug else settings.allowed_origins_list
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
-    # wildcard("*")와 allow_credentials=True는 함께 쓸 수 없음
-    allow_credentials=("*" not in _cors_origins),
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept"],
 )
+app.add_middleware(SecurityHeadersMiddleware)
 
 
 # 예외 처리 (전역 에러 핸들러)

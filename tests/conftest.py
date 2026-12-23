@@ -8,7 +8,7 @@
 - 영원히 남는 별 저장소와 금칙어 저장소는 테스트마다 새 메모리 SQLite를 씁니다 (Supabase 없음).
 - 관리자 비밀번호는 테스트용 값으로 고정합니다 (ADMIN_PASSWORD).
 - 비즈니스 설정값은 .env와 상관없이 고정합니다. 속도 제한은 크게 열어 두고,
-  속도 제한 테스트에서만 낮춥니다.
+  속도 제한 테스트에서만 낮춥니다. 네트워크(IP)당 반응 상한도 그 테스트에서만 켭니다.
 """
 
 import os
@@ -30,11 +30,16 @@ _TEST_ENV = {
     "STAR_PERMANENT_SCORE": "100",
     "REPORT_BLIND_THRESHOLD": "50",
     "RATE_LIMIT_TOKEN_PER_HOUR": "100000",
+    "RATE_LIMIT_TOKEN_PER_DAY": "100000",
     "RATE_LIMIT_POST_PER_MINUTE": "100000",
     "RATE_LIMIT_POST_PER_HOUR": "100000",
     "RATE_LIMIT_POST_IP_PER_MINUTE": "100000",
     "RATE_LIMIT_REACTION_PER_MINUTE": "100000",
     "RATE_LIMIT_STREAM_PER_MINUTE": "100000",
+    # 테스트 클라이언트는 모두 같은 IP라서 네트워크당 반응 상한은 꺼 두고, 그 테스트에서만 켭니다.
+    "REACTION_IP_LIMIT_VIEW": "0",
+    "REACTION_IP_LIMIT_RECOMMEND": "0",
+    "REACTION_IP_LIMIT_REPORT": "0",
     "MODERATION_PROVIDER": "none",
     "ADMIN_PASSWORD": "test-admin-password",
     "ADMIN_SESSION_TTL": "43200",

@@ -813,3 +813,20 @@ a.button:focus-visible,
     justify-content: flex-start;
   }
 }
+
+.admin-stars {
+  margin-bottom: 1.5rem;
+}
+
+.admin-star {
+  margin-top: 1rem;
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+}
+
+.admin-star-content {
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin: 0;
+}

@@ -453,6 +453,27 @@ class RedisService:
             pipe.zrem(key, post_id)
         await pipe.execute()
 
+    async def remove_post(self, post_id: str) -> bool:
+        """관리자 삭제: 살아 있는 별과 반응 기록, 모든 인덱스를 지웁니다. 있었으면 True."""
+        pipe = self.redis.pipeline(transaction=True)
+        pipe.delete(_post_key(post_id), _acts_key(post_id))
+        for key in (ACTIVE_KEY, EXPIRING_KEY, PROMOTE_KEY, RANK_VIEWS_KEY, RANK_RECS_KEY):
+            pipe.zrem(key, post_id)
+        results = await pipe.execute()
+        return bool(results[0])
+
+    async def get_post_raw(self, post_id: str) -> Optional[dict]:
+        """관리자용: 블라인드된 별도 본문을 그대로 돌려줍니다. 없으면 None."""
+        pipe = self.redis.pipeline(transaction=True)
+        pipe.hgetall(_post_key(post_id))
+        pipe.ttl(_post_key(post_id))
+        data, ttl = await pipe.execute()
+        if not data:
+            return None
+        post = self._to_post(post_id, data, int(ttl))
+        post["content"] = data.get("content", "")
+        return post
+
     async def cleanup_expired_indexes(self) -> list[str]:
         """
         만료된 별 인덱스 정리

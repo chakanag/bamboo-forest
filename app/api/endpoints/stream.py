@@ -2,17 +2,30 @@
 실시간 별 이벤트 스트림 (SSE)
 
 브라우저는 `new EventSource("/api/v1/stream")`로 구독합니다. 토큰은 필요 없습니다.
+앱처럼 Authorization 헤더를 보낼 수 있으면 익명 토큰을 실어, 차단한 사람의 새 별을 받지 않을 수 있습니다.
 이벤트 종류와 data 모양은 app/services/events.py에 적혀 있습니다.
 """
+
+from typing import Optional
 
 import redis.asyncio as redis
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 
-from app.api.deps import client_ip_hash
+from app.api.deps import client_ip_hash, get_star_store, optional_anon
 from app.core.config import get_redis, get_settings
-from app.services.events import EventHub, HubFull, get_event_hub, sse_stream
+from app.services import block_store
+from app.services.events import (
+    STAR_BORN,
+    STAR_PERMANENT,
+    Event,
+    EventHub,
+    HubFull,
+    get_event_hub,
+    sse_stream,
+)
 from app.services.rate_limit import Rule, enforce
+from app.services.star_store import StarStore
 
 router = APIRouter(prefix="/api/v1", tags=["stream"])
 settings = get_settings()
@@ -40,12 +53,15 @@ async def stream_stars(
     ip_hash: str = Depends(client_ip_hash),
     redis_client: redis.Redis = Depends(get_redis),
     hub: EventHub = Depends(get_event_hub),
+    anon_id: Optional[str] = Depends(optional_anon),
+    store: StarStore = Depends(get_star_store),
 ):
     """별의 탄생·밝기 변화·영구 승격·블라인드·소멸을 실시간으로 받습니다."""
     await enforce(
         redis_client,
         Rule("stream", ip_hash, settings.rate_limit_stream_per_minute, 60),
     )
+    blocked = await block_store.blocked_authors(redis_client, anon_id)
     try:
         sub = hub.subscribe()
     except HubFull:
@@ -54,8 +70,20 @@ async def stream_stars(
             detail="지금은 실시간 연결이 많아요. 잠시 후 다시 시도해 주세요.",
             headers={"Retry-After": "30"},
         )
+    allow = None
+    if blocked:
+
+        async def allow(event: Event) -> bool:
+            if event.get("type") not in (STAR_BORN, STAR_PERMANENT):
+                return True
+            post_id = (event.get("data") or {}).get("id")
+            if not post_id:
+                return True
+            author = await block_store.author_of(redis_client, store, str(post_id))
+            return author not in blocked
+
     return StreamingResponse(
-        sse_stream(sub, hub, settings.sse_heartbeat_seconds, request.is_disconnected),
+        sse_stream(sub, hub, settings.sse_heartbeat_seconds, request.is_disconnected, allow),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

@@ -218,8 +218,12 @@ async def sse_stream(
     hub: EventHub,
     heartbeat_seconds: float,
     is_disconnected: Callable[[], Awaitable[bool]],
+    allow: Optional[Callable[[Event], Awaitable[bool]]] = None,
 ):
-    """구독 큐를 SSE 문자열로 흘려보냅니다. 끝나면 구독을 풉니다."""
+    """
+    구독 큐를 SSE 문자열로 흘려보냅니다. 끝나면 구독을 풉니다.
+    allow가 있으면 False를 돌려준 이벤트는 이 구독자에게 보내지 않습니다(차단 등).
+    """
     try:
         # 끊기면 5초 뒤 다시 연결하도록 브라우저에 알려 줍니다.
         yield "retry: 5000\n\n"
@@ -235,6 +239,12 @@ async def sse_stream(
                 continue
             if event is None:
                 break
+            if allow is not None:
+                try:
+                    if not await allow(event):
+                        continue
+                except Exception as e:
+                    logger.warning(f"이벤트 거르기 실패: {type(e).__name__}")
             yield format_sse(event)
     finally:
         hub.unsubscribe(sub)

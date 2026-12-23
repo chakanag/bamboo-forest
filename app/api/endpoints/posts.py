@@ -34,6 +34,7 @@ from app.schemas.post import (
     PostStatus,
     SupportNotice,
 )
+from app.services import block_store
 from app.services import events
 from app.services import ip_quota
 from app.services import metrics
@@ -150,12 +151,19 @@ async def create_post(
 async def get_posts(
     page: int = Query(1, ge=1),
     per_page: int = Query(20, ge=1),
+    anon_id: Optional[str] = Depends(optional_anon),
     redis_client: redis.Redis = Depends(get_redis),
 ):
-    """살아 있는 별 목록 (최신순)"""
+    """살아 있는 별 목록 (최신순). 토큰이 있으면 차단한 사람의 별은 뺍니다."""
     try:
         per_page = min(per_page, 100)  # 최대 100개 제한
         result = await RedisService(redis_client).get_active_posts(page, per_page)
+        blocked = await block_store.blocked_authors(redis_client, anon_id)
+        if blocked:
+            posts = result["posts"]
+            authors = await block_store.live_authors(redis_client, [p["id"] for p in posts])
+            kept = block_store.drop_blocked(posts, authors, blocked)
+            result = {**result, "posts": kept, "total": result["total"] - (len(posts) - len(kept))}
         return PostListResponse(**result)
 
     except Exception:
@@ -167,12 +175,20 @@ async def get_posts(
 async def get_permanent_posts(
     page: int = Query(1, ge=1),
     per_page: int = Query(20, ge=1),
+    anon_id: Optional[str] = Depends(optional_anon),
+    redis_client: redis.Redis = Depends(get_redis),
     store: StarStore = Depends(get_star_store),
 ):
-    """영원히 남는 별 목록 (별자리, 최근 승격순)"""
+    """영원히 남는 별 목록 (별자리, 최근 승격순). 토큰이 있으면 차단한 사람의 별은 뺍니다."""
     try:
         per_page = min(per_page, 100)
         stars, total = await store.list_stars(page, per_page)
+        blocked = await block_store.blocked_authors(redis_client, anon_id)
+        if blocked:
+            authors = {s["id"]: s.get("author_id") for s in stars if s.get("author_id")}
+            kept = block_store.drop_blocked(stars, authors, blocked)
+            total -= len(stars) - len(kept)
+            stars = kept
         return PostListResponse(
             posts=[PostResponse(**star_to_post(s)) for s in stars],
             total=total,
@@ -496,13 +512,19 @@ async def report_post(
 async def get_ranking(
     rank_type: Literal["views", "recs"] = "views",
     limit: int = Query(10, ge=1),
+    anon_id: Optional[str] = Depends(optional_anon),
     redis_client: redis.Redis = Depends(get_redis),
 ):
-    """살아 있는 별의 조회수·공감수 랭킹"""
+    """살아 있는 별의 조회수·공감수 랭킹. 토큰이 있으면 차단한 사람의 별은 뺍니다."""
     try:
         limit = min(limit, 50)  # 최대 50개 제한
         ranking = await RedisService(redis_client).get_ranking(rank_type, limit)
-        return [PostResponse(**item["post"]) for item in ranking]
+        posts = [item["post"] for item in ranking]
+        blocked = await block_store.blocked_authors(redis_client, anon_id)
+        if blocked:
+            authors = await block_store.live_authors(redis_client, [p["id"] for p in posts])
+            posts = block_store.drop_blocked(posts, authors, blocked)
+        return [PostResponse(**post) for post in posts]
 
     except Exception:
         logger.exception(f"랭킹 조회 실패: {rank_type}")

@@ -103,6 +103,14 @@ curl -fsSL "https://github.com/docker/compose/releases/latest/download/docker-co
 chmod +x ~/.docker/cli-plugins/docker-compose
 docker compose version
 
+# buildx 0.17 이상 (최신 compose가 빌드할 때 요구합니다. AL2023 기본 buildx는 0.12라서 새로 받습니다)
+docker buildx version
+# 0.17보다 낮으면 https://github.com/docker/buildx/releases 에서 최신 버전(예: v0.30.1)을 받습니다.
+curl -fsSL "https://github.com/docker/buildx/releases/download/v0.30.1/buildx-v0.30.1.linux-amd64" \
+  -o ~/.docker/cli-plugins/docker-buildx
+chmod +x ~/.docker/cli-plugins/docker-buildx
+docker buildx version
+
 # 메모리가 1GB 이하면 빌드 중 멈추지 않게 스왑 2GB
 sudo dd if=/dev/zero of=/swapfile bs=1M count=2048 && sudo chmod 600 /swapfile
 sudo mkswap /swapfile && sudo swapon /swapfile

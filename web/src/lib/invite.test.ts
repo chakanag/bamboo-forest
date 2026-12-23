@@ -73,7 +73,10 @@ describe("초대 코드로 토큰 받기", () => {
 
   it("세 번 틀리면 그만 묻고 실패한다", async () => {
     const invite = vi.fn().mockResolvedValue("WRONG");
-    const fetchMock = vi.fn().mockResolvedValueOnce(inviteRequired()).mockResolvedValue(inviteInvalid());
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(inviteRequired())
+      .mockImplementation(() => Promise.resolve(inviteInvalid()));
     const api = createApiClient({ baseUrl: "http://api", storage: memoryStorage(), fetch: fetchMock, invite });
 
     await expect(api.ensureToken()).rejects.toMatchObject({ code: "INVITE_INVALID" });

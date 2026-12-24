@@ -186,7 +186,9 @@ button.quiet {
     left: 0.5rem;
     bottom: 0.5rem;
     width: auto;
-    max-height: 60vh;
+    /* 작은 휴대폰에서도 제목줄(안내문이 있을 때 약 17rem)을 덮지 않게 합니다. */
+    max-height: min(60vh, calc(100vh - 17.5rem));
+    max-height: min(60dvh, calc(100dvh - 17.5rem));
   }
 }
 
@@ -203,6 +205,7 @@ button.quiet {
 
 .panel-kind {
   margin: 0 0 0.5rem;
+  padding-right: 1.75rem; /* 닫기 버튼 자리 */
   font-size: 0.8rem;
   color: var(--accent);
 }
@@ -322,12 +325,23 @@ button.quiet {
   font-size: 0.85rem;
 }
 
+/* 목록으로 볼 때는 제목줄·목록·상태줄을 차례로 쌓습니다.
+   제목줄이 몇 줄이든(안내문, 좁은 화면) 목록을 가리지 않고, 목록만 따로 스크롤됩니다. */
+.home.as-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.home.as-list > .topbar,
+.home.as-list > .status-bar {
+  position: relative;
+  flex: none;
+}
+
 .star-list {
-  position: absolute;
-  top: 5.5rem;
-  bottom: 2.5rem;
-  left: 0;
-  right: 0;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
   margin: 0 auto;
   padding: 0 1rem;
   max-width: 40rem;
@@ -1076,9 +1090,29 @@ a.button:focus-visible,
   display: flex;
   align-items: center;
   gap: 0.35rem;
-  max-width: 100%;
+  flex-wrap: wrap;
+  /* 넓은 화면에서는 오른쪽 별 패널(22rem) 자리를 비워 둡니다. */
+  max-width: calc(100vw - 25.5rem);
   font-size: 0.85rem;
   color: var(--muted);
+}
+
+@media (max-width: 640px) {
+  /* 휴대폰에서는 한 줄로 두고, 긴 은하 이름만 줄여 보여 줍니다. */
+  .breadcrumb {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    max-width: 100%;
+  }
+
+  .breadcrumb > * {
+    flex: none;
+  }
+
+  .breadcrumb > button:not(:first-child) {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
 }
 
 .breadcrumb button {

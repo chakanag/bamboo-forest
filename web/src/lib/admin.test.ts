@@ -6,6 +6,7 @@ import {
   createAdminClient,
   describeEvent,
   starIdFromInput,
+  starRefFromInput,
 } from "./admin";
 
 function memoryStorage(initial: Record<string, string> = {}) {
@@ -194,5 +195,49 @@ describe("별 지우기", () => {
     const [delUrl, delInit] = fetchMock.mock.calls[1];
     expect(delUrl).toBe("http://api/api/v1/admin/stars/post_abc");
     expect(delInit.method).toBe("DELETE");
+  });
+});
+
+
+describe("별 목록에서 찾기", () => {
+  it("공유 링크나 post_ ID만 별로 보고, 나머지는 본문 검색어로 쓴다", () => {
+    expect(starRefFromInput("https://salstar.app/star/post_abc123")).toBe("post_abc123");
+    expect(starRefFromInput("post_abc123")).toBe("post_abc123");
+    expect(starRefFromInput("전화번호")).toBeNull();
+    expect(starRefFromInput("hello")).toBeNull();
+    expect(starRefFromInput("")).toBeNull();
+  });
+
+  it("조건을 쿼리로 보낸다", async () => {
+    const storage = memoryStorage({ [ADMIN_TOKEN_STORAGE_KEY]: "adm1.x" });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(json(200, { stars: [], total: 0, page: 2, per_page: 20 }));
+    const admin = createAdminClient({ baseUrl: "http://api", storage, fetch: fetchMock });
+
+    await admin.listStars({ where: "permanent", q: " 비밀 ", reported: true, page: 2 });
+
+    const url = new URL(fetchMock.mock.calls[0][0]);
+    expect(url.pathname).toBe("/api/v1/admin/stars");
+    expect(url.searchParams.get("where")).toBe("permanent");
+    expect(url.searchParams.get("q")).toBe("비밀");
+    expect(url.searchParams.get("reported")).toBe("true");
+    expect(url.searchParams.get("page")).toBe("2");
+    expect(new Headers(fetchMock.mock.calls[0][1].headers).get("Authorization")).toBe(
+      "Bearer adm1.x",
+    );
+  });
+
+  it("기본은 살아 있는 별 전체", async () => {
+    const storage = memoryStorage({ [ADMIN_TOKEN_STORAGE_KEY]: "adm1.x" });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(json(200, { stars: [], total: 0, page: 1, per_page: 20 }));
+    const admin = createAdminClient({ baseUrl: "http://api", storage, fetch: fetchMock });
+    await admin.listStars();
+    const url = new URL(fetchMock.mock.calls[0][0]);
+    expect(url.searchParams.get("where")).toBe("live");
+    expect(url.searchParams.has("q")).toBe(false);
+    expect(url.searchParams.has("reported")).toBe(false);
   });
 });

@@ -474,6 +474,43 @@ class RedisService:
         post["content"] = data.get("content", "")
         return post
 
+    async def list_live_for_admin(
+        self,
+        page: int,
+        per_page: int,
+        query: Optional[str],
+        reported_only: bool,
+        scan_limit: int = 1000,
+    ) -> tuple[list[dict], int]:
+        """
+        관리자용 살아 있는 별 목록: 블라인드된 별도 본문과 함께, 최신순.
+        최근 scan_limit개 안에서 본문 검색·신고 거르기를 합니다.
+        """
+        post_ids = await self.redis.zrevrange(ACTIVE_KEY, 0, scan_limit - 1)
+        if not post_ids:
+            return [], 0
+        pipe = self.redis.pipeline(transaction=False)
+        for post_id in post_ids:
+            pipe.hgetall(_post_key(post_id))
+            pipe.ttl(_post_key(post_id))
+        results = await pipe.execute()
+        needle = (query or "").casefold()
+        matched = []
+        for i, post_id in enumerate(post_ids):
+            data, ttl = results[2 * i], results[2 * i + 1]
+            if not data:
+                continue
+            content = data.get("content", "")
+            if needle and needle not in content.casefold():
+                continue
+            if reported_only and int(data.get("reports", 0)) <= 0:
+                continue
+            post = self._to_post(post_id, data, int(ttl))
+            post["content"] = content
+            matched.append(post)
+        start = (page - 1) * per_page
+        return matched[start : start + per_page], len(matched)
+
     async def cleanup_expired_indexes(self) -> list[str]:
         """
         만료된 별 인덱스 정리

@@ -72,6 +72,21 @@ export interface AdminStar {
   ttl_seconds: number;
 }
 
+export interface AdminStarList {
+  stars: AdminStar[];
+  total: number;
+  page: number;
+  per_page: number;
+}
+
+export interface StarQuery {
+  where?: "live" | "permanent";
+  q?: string;
+  reported?: boolean;
+  page?: number;
+  perPage?: number;
+}
+
 /** 초대 코드 */
 export interface Invite {
   id: number;
@@ -170,6 +185,16 @@ export function starIdFromInput(input: string): string | null {
     }
   }
   return STAR_ID.test(candidate) ? candidate : null;
+}
+
+/**
+ * 입력이 별을 가리키는 값(공유 링크나 post_로 시작하는 ID)이면 그 ID를, 아니면 null.
+ * null이면 입력을 본문 검색어로 씁니다.
+ */
+export function starRefFromInput(input: string): string | null {
+  const text = input.trim();
+  if (!text.includes("/star/") && !/^post_[0-9a-f]+$/i.test(text)) return null;
+  return starIdFromInput(text);
 }
 
 export interface WordQuery {
@@ -300,6 +325,13 @@ export function createAdminClient({
     deleteWord: (id: number) => request<null>(wordPath(id), { method: "DELETE" }),
 
     getStar: (id: string) => request<AdminStar>(starPath(id)),
+
+    listStars({ where = "live", q, reported = false, page = 1, perPage = 20 }: StarQuery = {}) {
+      const params = new URLSearchParams({ where, page: String(page), per_page: String(perPage) });
+      if (q?.trim()) params.set("q", q.trim());
+      if (reported) params.set("reported", "true");
+      return request<AdminStarList>(`/api/v1/admin/stars?${params}`);
+    },
 
     /** 별을 본문과 반응 기록까지 지웁니다. 되돌릴 수 없습니다. */
     deleteStar: (id: string) => request<null>(starPath(id), { method: "DELETE" }),

@@ -1037,3 +1037,8 @@ a.button:focus-visible,
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+.admin-star-list > li {
+  display: grid;
+  gap: 0.35rem;
+}

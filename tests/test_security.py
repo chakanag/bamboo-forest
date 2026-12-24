@@ -268,3 +268,87 @@ class TestDeployHardening:
         assert "frame-ancestors 'none'" in caddyfile
         assert 'X-Frame-Options "DENY"' in caddyfile
         assert "Permissions-Policy" in caddyfile
+
+
+class TestAdminStarList:
+    """ID를 몰라도 관리자가 별을 찾아 지울 수 있게 하는 목록"""
+
+    def test_requires_admin(self, client, auth):
+        assert client.get("/api/v1/admin/stars").status_code == 401
+        assert client.get("/api/v1/admin/stars", headers=auth).status_code == 401
+
+    def test_live_list_newest_first_with_blinded_content(self, client, auth, admin, sync_redis):
+        first = _create(client, auth, "첫 번째 별")
+        second = _create(client, auth, "두 번째 별")
+        sync_redis.hset(f"post:{first}", "status", "blinded")
+        body = client.get("/api/v1/admin/stars", headers=admin).json()
+        assert body["total"] == 2
+        assert [s["id"] for s in body["stars"]] == [second, first]
+        blinded = body["stars"][1]
+        assert blinded["content"] == "첫 번째 별"
+        assert blinded["status"] == "blinded"
+        assert blinded["location"] == "live"
+
+    def test_live_search_and_reported_filter(self, client, auth, new_user, admin):
+        target = _create(client, auth, "전화번호를 알려줄게")
+        _create(client, auth, "평범한 하루")
+        found = client.get("/api/v1/admin/stars", params={"q": "알려줄"}, headers=admin).json()
+        assert [s["id"] for s in found["stars"]] == [target]
+
+        assert client.get(
+            "/api/v1/admin/stars", params={"reported": True}, headers=admin
+        ).json()["total"] == 0
+        client.post(f"/api/v1/posts/{target}/report", headers=new_user())
+        reported = client.get("/api/v1/admin/stars", params={"reported": True}, headers=admin)
+        assert [s["id"] for s in reported.json()["stars"]] == [target]
+
+    def test_live_paging(self, client, auth, admin):
+        ids = [_create(client, auth, f"별 {i}") for i in range(5)]
+        page2 = client.get(
+            "/api/v1/admin/stars", params={"page": 2, "per_page": 2}, headers=admin
+        ).json()
+        assert page2["total"] == 5
+        assert [s["id"] for s in page2["stars"]] == [ids[2], ids[1]]
+
+    def test_admin_list_does_not_count_views(self, client, auth, admin):
+        post_id = _create(client, auth)
+        client.get("/api/v1/admin/stars", headers=admin)
+        assert client.get(f"/api/v1/posts/{post_id}").json()["views"] == 0
+
+    def test_permanent_list_search_and_delete(self, client, auth, new_user, admin):
+        post_id = _create(client, auth, "영원히 남을 비밀 이야기")
+        needed = settings.star_permanent_score // settings.star_recommend_points
+        for _ in range(needed):
+            client.post(f"/api/v1/posts/{post_id}/recommend", headers=new_user())
+        listed = client.get(
+            "/api/v1/admin/stars", params={"where": "permanent", "q": "비밀"}, headers=admin
+        ).json()
+        assert listed["total"] == 1
+        assert listed["stars"][0]["id"] == post_id
+        assert listed["stars"][0]["location"] == "permanent"
+        assert client.get(
+            "/api/v1/admin/stars", params={"where": "permanent", "q": "없는 말"}, headers=admin
+        ).json()["total"] == 0
+
+        assert client.delete(f"/api/v1/admin/stars/{post_id}", headers=admin).status_code == 204
+        assert client.get(
+            "/api/v1/admin/stars", params={"where": "permanent"}, headers=admin
+        ).json()["total"] == 0
+
+    def test_like_wildcards_are_literal(self, client, auth, new_user, admin):
+        post_id = _create(client, auth, "할인 50% 이벤트")
+        needed = settings.star_permanent_score // settings.star_recommend_points
+        for _ in range(needed):
+            client.post(f"/api/v1/posts/{post_id}/recommend", headers=new_user())
+        hit = client.get(
+            "/api/v1/admin/stars", params={"where": "permanent", "q": "50%"}, headers=admin
+        ).json()
+        assert hit["total"] == 1
+        miss = client.get(
+            "/api/v1/admin/stars", params={"where": "permanent", "q": "%%없음"}, headers=admin
+        ).json()
+        assert miss["total"] == 0
+
+    def test_rejects_unknown_where(self, client, admin):
+        r = client.get("/api/v1/admin/stars", params={"where": "all"}, headers=admin)
+        assert r.status_code == 422

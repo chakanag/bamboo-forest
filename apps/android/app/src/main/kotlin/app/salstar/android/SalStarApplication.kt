@@ -2,7 +2,7 @@ package app.salstar.android
 
 import android.app.Application
 import android.content.Context
-import app.salstar.android.data.PrefsTokenStore
+import app.salstar.android.storage.PrefsTokenStore
 import app.salstar.core.SalStarApi
 import app.salstar.core.StarStream
 import okhttp3.OkHttpClient

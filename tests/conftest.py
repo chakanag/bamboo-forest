@@ -5,8 +5,8 @@
   → 로컬에 Redis를 띄우지 않아도 되고, 테스트끼리 데이터가 섞이지 않습니다.
 - OpenAI 클라이언트는 가짜로 바꿔서 실제 API를 호출하지 않습니다 (비용·네트워크 없음).
 - 글 모더레이션은 서버 안 검사만 씁니다 (분류 모델은 가짜로 따로 시험).
-- 영원히 남는 별 저장소, 금칙어 저장소, 베타 저장소(초대 코드·의견)는 테스트마다 새 메모리
-  SQLite를 씁니다 (Supabase 없음).
+- 영원히 남는 별 저장소, 금칙어 저장소, 베타 저장소(초대 코드·의견), 계정 저장소는 테스트마다
+  새 메모리 SQLite를 씁니다 (Supabase 없음).
 - 관리자 비밀번호는 테스트용 값으로 고정합니다 (ADMIN_PASSWORD).
 - 비즈니스 설정값은 .env와 상관없이 고정합니다. 속도 제한은 크게 열어 두고,
   속도 제한 테스트에서만 낮춥니다. 네트워크(IP)당 반응 상한도 그 테스트에서만 켭니다.
@@ -60,6 +60,16 @@ _TEST_ENV = {
     "LOG_LEVEL": "WARNING",
     "BETA_INVITE_REQUIRED": "false",
     "BETA_STORE_SQLITE_PATH": ":memory:",
+    "ACCOUNT_STORE_SQLITE_PATH": ":memory:",
+    "ACCOUNTS_OPEN_ON": "",
+    "ACCOUNT_SESSION_DAYS": "180",
+    "ACCOUNT_REAUTH_SECONDS": "600",
+    "PASSKEY_RP_ID": "salstar.test",
+    "PASSKEY_ORIGINS": "https://salstar.test",
+    "RATE_LIMIT_SIGNUP_IP_PER_DAY": "100000",
+    "RATE_LIMIT_LOGIN_IP_PER_10MIN": "100000",
+    "RATE_LIMIT_RECOVERY_IP_PER_HOUR": "100000",
+    "RATE_LIMIT_MY_STARS_PER_MINUTE": "100000",
     "RATE_LIMIT_FEEDBACK_PER_HOUR": "100000",
     "RATE_LIMIT_FEEDBACK_IP_PER_HOUR": "100000",
 }
@@ -71,9 +81,15 @@ import fakeredis  # noqa: E402
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.api.deps import get_beta_store, get_blocklist_store, get_star_store  # noqa: E402
+from app.api.deps import (  # noqa: E402
+    get_account_store,
+    get_beta_store,
+    get_blocklist_store,
+    get_star_store,
+)
 from app.core.config import get_redis  # noqa: E402
 from app.main import app  # noqa: E402
+from app.services.account_store import SqliteAccountStore  # noqa: E402
 from app.services.beta_store import SqliteBetaStore  # noqa: E402
 from app.services.blocklist_store import SqliteBlocklistStore  # noqa: E402
 from app.services.moderation import get_moderator  # noqa: E402
@@ -154,6 +170,14 @@ def beta_store():
     store.close()
 
 
+@pytest.fixture
+def account_store():
+    """테스트마다 비어 있는 계정 저장소 (메모리 SQLite)"""
+    store = SqliteAccountStore(":memory:")
+    yield store
+    store.close()
+
+
 @pytest.fixture(autouse=True)
 def fresh_moderator():
     """검사기(금칙어 캐시 포함)는 프로세스당 하나라서 테스트마다 새로 만듭니다."""
@@ -163,7 +187,7 @@ def fresh_moderator():
 
 
 @pytest.fixture
-def client(fake_server, star_store, blocklist_store, beta_store):
+def client(fake_server, star_store, blocklist_store, beta_store, account_store):
     # TestClient는 요청마다 이벤트 루프가 달라질 수 있어, 요청마다 같은 가짜 서버에
     # 붙는 새 클라이언트를 만들어 줍니다 (실제 앱의 연결 풀과 같은 역할).
     async def _override_get_redis():
@@ -173,6 +197,7 @@ def client(fake_server, star_store, blocklist_store, beta_store):
     app.dependency_overrides[get_star_store] = lambda: star_store
     app.dependency_overrides[get_blocklist_store] = lambda: blocklist_store
     app.dependency_overrides[get_beta_store] = lambda: beta_store
+    app.dependency_overrides[get_account_store] = lambda: account_store
     # lifespan(정리 작업 루프)은 띄우지 않습니다: with 블록 없이 사용
     test_client = TestClient(app)
     yield test_client

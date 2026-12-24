@@ -24,6 +24,9 @@ step "웹 매니페스트"
 step "상태 확인 (Redis·저장소)"
 "${CURL[@]}" "$BASE/api/v1/health" | grep -q '"status":"ok"' && ok
 
+step "내 별·가입 화면"
+"${CURL[@]}" -o /dev/null "$BASE/me" && ok
+
 step "약관·개인정보처리방침"
 "${CURL[@]}" -o /dev/null "$BASE/terms" && "${CURL[@]}" -o /dev/null "$BASE/privacy" && ok
 

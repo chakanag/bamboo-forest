@@ -4,6 +4,7 @@
 이 모듈은 환경 변수 설정, Redis 및 Supabase 클라이언트 초기화를 담당합니다.
 """
 
+from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from typing import Literal, Optional
 
@@ -191,6 +192,43 @@ class Settings(BaseSettings):
     rate_limit_feedback_ip_per_hour: int = 20  # IP당 의견 보내기
     # 익명 사용 통계(하루 단위 숫자)를 남겨 두는 기간
     metrics_retention_days: int = 400
+
+    # 선택 가입 (패스키 + 복구 코드)
+    # 이름·이메일을 받지 않습니다. 계정 데이터를 두는 SQLite 파일 (별 저장소 백엔드와 상관없음)
+    account_store_sqlite_path: str = "data/accounts.db"
+    # 가입을 여는 날(한국 시간, 예: 2027-01-01). 비워 두면 바로 엽니다. 약관·처리방침이 바뀌기 전에
+    # 7일 동안 알리기로 했으므로, 운영에서는 두 문서의 시행일과 맞춥니다. 로그인에는 영향이 없습니다.
+    accounts_open_on: str = ""
+    account_session_days: int = 180  # 이 기간 쓰지 않은 기기는 자동 로그아웃
+    account_reauth_seconds: int = 600  # 탈퇴·패스키 바꾸기 전에 다시 확인하는 간격
+    # 패스키가 묶이는 도메인(https:// 없이). 바꾸면 이미 만든 패스키를 못 쓰게 됩니다.
+    passkey_rp_id: str = "localhost"
+    # 패스키 요청을 보내도 되는 출처 (쉼표 구분). 안드로이드 앱은 android:apk-key-hash:... 를 더합니다.
+    passkey_origins: str = "http://localhost:3000"
+    passkey_challenge_ttl: int = 300
+    rate_limit_signup_ip_per_day: int = 20  # IP당 가입
+    rate_limit_login_ip_per_10min: int = 60  # IP당 패스키 확인 시도
+    rate_limit_recovery_ip_per_hour: int = 10  # IP당 복구 코드 입력
+    rate_limit_my_stars_per_minute: int = 30  # 익명 ID당 내 별 보기
+
+    @field_validator("accounts_open_on")
+    @classmethod
+    def _check_open_day(cls, value: str) -> str:
+        value = value.strip()
+        if value:
+            date.fromisoformat(value)  # 잘못 적으면 서버가 켜질 때 바로 알 수 있게
+        return value
+
+    @property
+    def signup_open(self) -> bool:
+        if not self.accounts_open_on:
+            return True
+        today = datetime.now(timezone(timedelta(hours=9))).date()
+        return today >= date.fromisoformat(self.accounts_open_on)
+
+    @property
+    def passkey_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.passkey_origins.split(",") if o.strip()]
 
     # 실시간 갱신 (SSE)
     sse_heartbeat_seconds: int = 15  # 연결 유지용 빈 메시지 간격

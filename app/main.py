@@ -12,7 +12,8 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.deps import get_beta_store, get_star_store
+from app.api.deps import get_account_store, get_beta_store, get_star_store
+from app.api.endpoints.account import me_router, router as account_router
 from app.api.endpoints.admin import router as admin_router
 from app.api.endpoints.admin_beta import router as admin_beta_router
 from app.api.endpoints.auth import router as auth_router
@@ -24,7 +25,7 @@ from app.core.error_metrics import ErrorMetricsMiddleware, count_error, resolve_
 from app.core.security_headers import SecurityHeadersMiddleware
 from app.api.endpoints.stream import router as stream_router
 from app.schemas.beta import HealthStatus
-from app.services import events, metrics, star_systems
+from app.services import account_erase, events, metrics, star_systems
 from app.services.lifecycle import migrate_promoted
 from app.services.redis_service import RedisService
 from app.core.config import get_redis
@@ -48,6 +49,7 @@ async def lifespan(app: FastAPI):
     redis_service = RedisService(redis_client)
     star_store = get_star_store()
     beta_store = get_beta_store()
+    account_store = get_account_store()
 
     # 실시간 이벤트 허브: Redis 채널을 한 번 구독해 SSE 구독자들에게 나눠 줍니다.
     hub = events.get_event_hub()
@@ -56,7 +58,8 @@ async def lifespan(app: FastAPI):
     async def cleanup_task():
         """
         주기적 정리: 만료 인덱스 정리(+소멸 이벤트) + 영구 승격된 별 저장(실패분 재시도)
-        + 보관 기간이 지난 의견 지우기(한 시간에 한 번)
+        + 탈퇴한 사람의 흔적 지우기 마무리
+        + 보관 기간이 지난 의견과 오래 안 쓴 로그인 지우기(한 시간에 한 번)
         """
         last_purge = 0.0
         while True:
@@ -77,6 +80,11 @@ async def lifespan(app: FastAPI):
                 await migrate_promoted(redis_service, star_store)
             except Exception as e:
                 logger.error(f"영구 승격 처리 실패: {str(e)}")
+            try:
+                # 탈퇴 직후에 한 번 지우고, 그사이 저장소로 옮겨지던 별까지 여기서 한 번 더 지웁니다.
+                await account_erase.finish_pending(redis_client, star_store, account_store)
+            except Exception as e:
+                logger.error(f"탈퇴한 사람의 흔적 지우기 실패, 다음 주기에 다시 시도: {str(e)}")
             if time.monotonic() - last_purge > 3600:
                 last_purge = time.monotonic()
                 try:
@@ -85,6 +93,10 @@ async def lifespan(app: FastAPI):
                         logger.info(f"보관 기간이 지난 의견 {removed}개를 지웠습니다.")
                 except Exception as e:
                     logger.error(f"의견 정리 실패: {str(e)}")
+                try:
+                    await account_store.purge_sessions()
+                except Exception as e:
+                    logger.error(f"오래된 로그인 정리 실패: {str(e)}")
             await asyncio.sleep(30)  # 30초마다 실행
 
     # 백그라운드 작업 시작
@@ -151,6 +163,8 @@ async def global_exception_handler(request, exc):
 
 # 라우터 등록
 app.include_router(auth_router)
+app.include_router(account_router)
+app.include_router(me_router)
 app.include_router(posts_router)
 app.include_router(systems_router)
 app.include_router(stream_router)
@@ -183,7 +197,7 @@ async def deep_health_check(request: Request):
     """
     바깥에서 보는 상태 확인 (가동 감시용)
 
-    Redis와 저장소(영원히 남는 별, 베타)가 응답하는지 봅니다. 문제가 있으면 503입니다.
+    Redis와 저장소(영원히 남는 별, 베타, 계정)가 응답하는지 봅니다. 문제가 있으면 503입니다.
     어디가 왜 실패했는지 자세한 내용은 서버 로그에만 남깁니다.
     """
     checks: dict[str, str] = {}
@@ -200,6 +214,8 @@ async def deep_health_check(request: Request):
         await asyncio.wait_for(store.list_stars(1, 1), timeout=3)
         beta = overrides.get(get_beta_store, get_beta_store)()
         await asyncio.wait_for(beta.ping(), timeout=3)
+        accounts = overrides.get(get_account_store, get_account_store)()
+        await asyncio.wait_for(accounts.ping(), timeout=3)
         checks["database"] = "ok"
     except Exception as e:
         logger.error(f"상태 확인: 저장소 실패 ({type(e).__name__})")

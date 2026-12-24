@@ -27,9 +27,9 @@ def _make_invite(client, admin, **body) -> dict:
 
 
 def test_beta_info_reports_setting(client, monkeypatch):
-    assert client.get("/api/v1/auth/beta").json() == {"invite_required": False}
+    assert client.get("/api/v1/auth/beta").json()["invite_required"] is False
     monkeypatch.setattr(auth_endpoint.settings, "beta_invite_required", True)
-    assert client.get("/api/v1/auth/beta").json() == {"invite_required": True}
+    assert client.get("/api/v1/auth/beta").json()["invite_required"] is True
 
 
 def test_token_without_invite_is_open_when_beta_off(client):

@@ -1,6 +1,6 @@
 """클로즈드 베타 스키마: 초대 코드, 의견, 베타 지표, 상태 확인"""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal, Optional
 from urllib.parse import urlsplit
 
@@ -11,9 +11,11 @@ FeedbackStatus = Literal["new", "done"]
 
 
 class BetaInfo(BaseModel):
-    """웹이 처음 열릴 때 보는 베타 설정"""
+    """웹이 처음 열릴 때 보는 설정: 베타 초대 코드, 선택 가입"""
 
     invite_required: bool = Field(..., description="익명 ID를 받을 때 초대 코드가 필요한지")
+    signup_open: bool = Field(True, description="선택 가입을 받고 있는지")
+    signup_opens_on: Optional[date] = Field(None, description="아직 안 열었으면 가입을 여는 날")
 
 
 class InviteRequiredDetail(BaseModel):

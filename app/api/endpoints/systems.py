@@ -27,6 +27,7 @@ from app.api.deps import (
     client_ip_hash,
     get_blocklist_store,
     get_star_store,
+    my_anon_ids,
     optional_anon,
     require_anon,
 )
@@ -407,16 +408,17 @@ async def _usable_system(
 
 
 async def _require_keeper(
-    redis_client: redis.Redis, store: StarStore, star_id: str, anon_id: str
+    redis_client: redis.Redis, store: StarStore, star_id: str, anon_ids: frozenset[str]
 ) -> None:
-    if not await ss.is_keeper(redis_client, store, star_id, anon_id):
+    if not await ss.is_keeper(redis_client, store, star_id, anon_ids):
         raise _http(status.HTTP_403_FORBIDDEN, NOT_KEEPER)
 
 
 @router.get("/posts/{post_id}/links", response_model=LinkListResponse)
 async def list_links(
     post_id: str = Path(..., pattern=ID_PATTERN),
-    anon_id: Optional[str] = Depends(optional_anon),
+    _: Optional[str] = Depends(optional_anon),
+    my_ids: frozenset[str] = Depends(my_anon_ids),
     redis_client: redis.Redis = Depends(get_redis),
     store: StarStore = Depends(get_star_store),
 ):
@@ -426,7 +428,7 @@ async def list_links(
     redis_service = RedisService(redis_client)
     if await ss.find_star(redis_service, store, post_id) is None:
         raise _http(status.HTTP_404_NOT_FOUND, STAR_NOT_FOUND)
-    keeper = await ss.is_keeper(redis_client, store, post_id, anon_id)
+    keeper = await ss.is_keeper(redis_client, store, post_id, my_ids)
     items: list[LinkItem] = []
     for info in await ss.links_of(redis_client, post_id):
         if info.state != "linked" and not keeper:
@@ -471,6 +473,7 @@ async def request_link(
     body: LinkCreate,
     post_id: str = Path(..., pattern=ID_PATTERN),
     anon_id: str = Depends(require_anon),
+    my_ids: frozenset[str] = Depends(my_anon_ids),
     redis_client: redis.Redis = Depends(get_redis),
     store: StarStore = Depends(get_star_store),
 ):
@@ -487,7 +490,7 @@ async def request_link(
     )
     redis_service = RedisService(redis_client)
     await _usable_system(redis_service, store, post_id)
-    await _require_keeper(redis_client, store, post_id, anon_id)
+    await _require_keeper(redis_client, store, post_id, my_ids)
     await _usable_system(redis_service, store, target_id)
 
     code = await ss.request_link(redis_client, post_id, target_id, anon_id)
@@ -520,13 +523,14 @@ async def accept_link(
     post_id: str = Path(..., pattern=ID_PATTERN),
     other_id: str = Path(..., pattern=ID_PATTERN),
     anon_id: str = Depends(require_anon),
+    my_ids: frozenset[str] = Depends(my_anon_ids),
     redis_client: redis.Redis = Depends(get_redis),
     store: StarStore = Depends(get_star_store),
 ):
     """이 행성계의 별지기가 다른 행성계에서 온 잇기 요청을 받아들입니다."""
     redis_service = RedisService(redis_client)
     await _usable_system(redis_service, store, post_id)
-    await _require_keeper(redis_client, store, post_id, anon_id)
+    await _require_keeper(redis_client, store, post_id, my_ids)
     await _usable_system(redis_service, store, other_id)
     code = await ss.accept_link(redis_client, post_id, other_id, anon_id)
     if code == ss.DUPLICATE:
@@ -546,12 +550,13 @@ async def accept_link(
 async def remove_link(
     post_id: str = Path(..., pattern=ID_PATTERN),
     other_id: str = Path(..., pattern=ID_PATTERN),
-    anon_id: str = Depends(require_anon),
+    _: str = Depends(require_anon),
+    my_ids: frozenset[str] = Depends(my_anon_ids),
     redis_client: redis.Redis = Depends(get_redis),
     store: StarStore = Depends(get_star_store),
 ):
     """이 행성계의 별지기가 요청을 거절·취소하거나 이어진 선을 끊습니다."""
-    await _require_keeper(redis_client, store, post_id, anon_id)
+    await _require_keeper(redis_client, store, post_id, my_ids)
     removed = await ss.remove_link(redis_client, post_id, other_id)
     if removed is None:
         raise _http(status.HTTP_404_NOT_FOUND, "두 행성계 사이에 선이나 요청이 없어요.")

@@ -17,7 +17,7 @@ import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Literal, Optional
+from typing import Collection, Literal, Optional
 
 import redis.asyncio as redis
 from loguru import logger
@@ -540,12 +540,13 @@ def keepers_from(author_id: Optional[str], replies: list[dict]) -> set[str]:
 
 
 async def is_keeper(
-    redis_client: redis.Redis, store: StarStore, star_id: str, anon_id: Optional[str]
+    redis_client: redis.Redis, store: StarStore, star_id: str, anon_ids: Collection[str]
 ) -> bool:
-    if not anon_id:
+    """anon_ids 가운데 별지기가 있는지 (가입한 사람은 이어진 익명 ID가 여럿일 수 있음)"""
+    if not anon_ids:
         return False
     author, replies = await star_author(redis_client, store, star_id)
-    return anon_id in keepers_from(author, replies)
+    return not keepers_from(author, replies).isdisjoint(anon_ids)
 
 
 def bigrams(text: str) -> set[str]:

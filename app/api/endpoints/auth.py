@@ -52,7 +52,11 @@ def _invite_error(code: str, message: str) -> HTTPException:
 @router.get("/beta", response_model=BetaInfo)
 async def beta_info():
     """베타 설정. 웹은 이것을 보고 처음부터 초대 코드 안내를 띄웁니다."""
-    return BetaInfo(invite_required=settings.beta_invite_required)
+    return BetaInfo(
+        invite_required=settings.beta_invite_required,
+        signup_open=settings.signup_open,
+        signup_opens_on=None if settings.signup_open else settings.accounts_open_on,
+    )
 
 
 def _human_check_required(message: str) -> HTTPException:

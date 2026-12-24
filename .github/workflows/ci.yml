@@ -71,6 +71,7 @@ jobs:
             -e "s/^ANON_TOKEN_SECRET=.*/ANON_TOKEN_SECRET=ci-$(openssl rand -hex 24)/" \
             -e "s/^ADMIN_PASSWORD=.*/ADMIN_PASSWORD=ci-$(openssl rand -hex 12)/" \
             -e "s/^REDIS_PASSWORD=.*/REDIS_PASSWORD=ci-$(openssl rand -hex 12)/" \
+            -e "s/^ACCOUNTS_OPEN_ON=.*/ACCOUNTS_OPEN_ON=/" \
             .env.production
           # GitHub 실행기는 80/443을 이미 쓰고 있어서 다른 포트로 엽니다.
           printf 'HTTP_PORT=8080\nHTTPS_PORT=8443\n' >> .env.production
@@ -88,11 +89,16 @@ jobs:
             -H 'Content-Type: application/json' -d '{"kind":"bug","message":"백업 전 의견"}'
           star=$(curl -fsSk -X POST "$base/api/v1/posts/" -H "Authorization: Bearer $token" \
             -H 'Content-Type: application/json' -d '{"content":"백업 전 별"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+          code=$(curl -fsSk -X POST "$base/api/v1/account/code/signup/start" -H "Authorization: Bearer $token" \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["recovery_code"])')
+          curl -fsSk -o /dev/null -X POST "$base/api/v1/account/code/signup" -H "Authorization: Bearer $token" \
+            -H 'Content-Type: application/json' -d "{\"recovery_code\":\"$code\"}"
           BACKUP_DIR=/tmp/salstar-backups bash deploy/backup.sh
           archive=$(ls -1t /tmp/salstar-backups/salstar-*.tar.gz | head -1)
           tar -tzf "$archive"
 
-          # 백업한 뒤에 생긴 것은 복구하면 사라져야 합니다.
+          # 백업한 뒤에 생긴 것은 복구하면 사라져야 합니다. (가입한 익명 토큰은 더 못 쓰므로 새로 받습니다)
+          token=$(curl -fsSk -X POST "$base/api/v1/auth/anonymous" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
           curl -fsSk -X POST "$base/api/v1/feedback" -H "Authorization: Bearer $token" \
             -H 'Content-Type: application/json' -d '{"kind":"bug","message":"백업 뒤 의견"}'
           YES=1 BACKUP_DIR=/tmp/salstar-backups bash deploy/restore.sh "$archive"
@@ -102,6 +108,10 @@ jobs:
             python -c "import sqlite3; print(sqlite3.connect('/app/data/beta.db').execute('select count(*) from feedback').fetchone()[0])")
           echo "복구 뒤 의견 수: $count"
           test "$count" = "1"
+          # 복구 코드로 다시 로그인하면 백업 전 별이 내 별에 있어야 합니다.
+          session=$(curl -fsSk -X POST "$base/api/v1/account/code/login" -H 'Content-Type: application/json' \
+            -d "{\"recovery_code\":\"$code\"}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
+          curl -fsSk "$base/api/v1/me/stars" -H "Authorization: Bearer $session" | grep -q '백업 전 별'
           bash deploy/smoke-test.sh https://localhost:8443
       - name: 서버 감시 스크립트
         run: |

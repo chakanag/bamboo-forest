@@ -15,8 +15,10 @@ from fastapi.responses import StreamingResponse
 from app.api.deps import client_ip_hash, get_star_store, optional_anon
 from app.core.config import get_redis, get_settings
 from app.services import block_store
+from app.services import star_systems as ss
 from app.services.events import (
     STAR_BORN,
+    REPLY_BORN,
     STAR_PERMANENT,
     Event,
     EventHub,
@@ -74,9 +76,14 @@ async def stream_stars(
     if blocked:
 
         async def allow(event: Event) -> bool:
+            data = event.get("data") or {}
+            if event.get("type") == REPLY_BORN and data.get("star_id") and data.get("id"):
+                _, replies = await ss.star_author(redis_client, store, str(data["star_id"]))
+                author = next((r.get("author_id") for r in replies if r.get("id") == data["id"]), None)
+                return author not in blocked
             if event.get("type") not in (STAR_BORN, STAR_PERMANENT):
                 return True
-            post_id = (event.get("data") or {}).get("id")
+            post_id = data.get("id")
             if not post_id:
                 return True
             author = await block_store.author_of(redis_client, store, str(post_id))

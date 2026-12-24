@@ -61,6 +61,7 @@ public enum LiveStars {
             if let v = u.brightness { s.brightness = v }
             if let v = u.ttlSeconds { s.ttlSeconds = v }
             if let v = u.tags { s.tags = v }
+            if let v = u.planets { s.planets = v }
             next[i] = LiveStar(star: s, fetchedAt: u.ttlSeconds != nil ? now : next[i].fetchedAt)
             return next
         case .blinded(let id), .faded(let id):

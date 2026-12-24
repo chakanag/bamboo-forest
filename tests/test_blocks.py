@@ -205,3 +205,77 @@ class TestStreamFilter:
 
         anonymous = client.get("/api/v1/stream").text
         assert people["troll_star2"] in anonymous
+
+
+class TestStories:
+    """별에 이어 쓴 이야기(행성)에도 차단이 적용됩니다."""
+
+    def _reply(self, client, headers, star_id, content):
+        response = client.post(
+            f"/api/v1/posts/{star_id}/replies", json={"content": content}, headers=headers
+        )
+        assert response.status_code == 201, response.text
+        return response.json()["reply"]["id"]
+
+    def test_blocked_author_stories_hidden_for_me_only(self, client, people):
+        star_id = people["other_star"]
+        self._reply(client, people["troll"], star_id, "트롤의 이야기")
+        self._reply(client, people["other"], star_id, "다른 사람의 이야기")
+        client.post(f"/api/v1/posts/{people['troll_star']}/block", headers=people["me"])
+
+        mine = client.get(f"/api/v1/posts/{star_id}/replies", headers=people["me"]).json()
+        assert [r["content"] for r in mine["replies"]] == ["다른 사람의 이야기"]
+        everyone = client.get(f"/api/v1/posts/{star_id}/replies").json()
+        assert len(everyone["replies"]) == 2
+        assert mine["is_system"] == everyone["is_system"]
+
+    def test_block_from_a_story(self, client, people):
+        star_id = people["other_star"]
+        reply_id = self._reply(client, people["troll"], star_id, "트롤의 이야기")
+        response = client.post(
+            f"/api/v1/posts/{star_id}/replies/{reply_id}/block", headers=people["me"]
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["blocked_count"] == 1
+        listed = _ids(client.get("/api/v1/posts/", headers=people["me"]))
+        assert people["troll_star"] not in listed  # 이야기에서 차단해도 그 사람의 별까지 가림
+
+    def test_story_block_errors(self, client, people):
+        star_id = people["other_star"]
+        mine = self._reply(client, people["me"], star_id, "내 이야기")
+        assert (
+            client.post(
+                f"/api/v1/posts/{star_id}/replies/{mine}/block", headers=people["me"]
+            ).status_code
+            == 400
+        )
+        assert (
+            client.post(
+                f"/api/v1/posts/{star_id}/replies/reply_nope/block", headers=people["me"]
+            ).status_code
+            == 404
+        )
+
+    def test_stream_skips_blocked_author_story(self, client, people, monkeypatch):
+        hub = EventHub(max_clients=5)
+        app.dependency_overrides[get_event_hub] = lambda: hub
+        try:
+            star_id = people["other_star"]
+            reply_id = self._reply(client, people["troll"], star_id, "트롤의 이야기")
+            ok_id = self._reply(client, people["other"], star_id, "다른 이야기")
+            client.post(f"/api/v1/posts/{people['troll_star']}/block", headers=people["me"])
+            real_subscribe = hub.subscribe
+
+            def subscribe_then_close():
+                sub = real_subscribe()
+                sub.offer(make_event(events.REPLY_BORN, {"id": reply_id, "star_id": star_id}))
+                sub.offer(make_event(events.REPLY_BORN, {"id": ok_id, "star_id": star_id}))
+                sub.offer(None)
+                return sub
+
+            monkeypatch.setattr(hub, "subscribe", subscribe_then_close)
+            mine = client.get("/api/v1/stream", headers=people["me"]).text
+            assert reply_id not in mine
+            assert ok_id in mine
+        finally:
+            app.dependency_overrides.pop(get_event_hub, None)

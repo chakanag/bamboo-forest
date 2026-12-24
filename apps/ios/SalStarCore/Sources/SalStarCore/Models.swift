@@ -25,21 +25,24 @@ public struct Star: Codable, Equatable, Identifiable, Sendable {
     public var score: Int
     public var brightness: Double
     public var status: StarStatus
+    /// 이 별에 이어 쓴 이야기(행성) 수. 앱에서 이야기 화면은 다음 단계에서 붙입니다.
+    public var planets: Int
 
     public init(
         id: String, contentType: String = "text", content: String = "", createdAt: String,
         ttlSeconds: Int = 0, expiresAt: String? = nil, tags: [String] = [], views: Int = 0,
         recommendations: Int = 0, reports: Int = 0, score: Int = 0, brightness: Double = 0,
-        status: StarStatus = .active
+        status: StarStatus = .active, planets: Int = 0
     ) {
         self.id = id; self.contentType = contentType; self.content = content
         self.createdAt = createdAt; self.ttlSeconds = ttlSeconds; self.expiresAt = expiresAt
         self.tags = tags; self.views = views; self.recommendations = recommendations
         self.reports = reports; self.score = score; self.brightness = brightness; self.status = status
+        self.planets = planets
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, content, tags, views, recommendations, reports, score, brightness, status
+        case id, content, tags, views, recommendations, reports, score, brightness, status, planets
         case contentType = "content_type", createdAt = "created_at"
         case ttlSeconds = "ttl_seconds", expiresAt = "expires_at"
     }
@@ -59,6 +62,7 @@ public struct Star: Codable, Equatable, Identifiable, Sendable {
         score = try c.decodeIfPresent(Int.self, forKey: .score) ?? 0
         brightness = try c.decodeIfPresent(Double.self, forKey: .brightness) ?? 0
         status = try c.decodeIfPresent(StarStatus.self, forKey: .status) ?? .active
+        planets = try c.decodeIfPresent(Int.self, forKey: .planets) ?? 0
     }
 }
 

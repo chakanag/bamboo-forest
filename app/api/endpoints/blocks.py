@@ -2,6 +2,7 @@
 사용자 차단 API: "이 별을 쓴 사람 글 안 보기"
 
 - POST   /api/v1/posts/{post_id}/block  이 별을 쓴 사람을 차단
+- POST   /api/v1/posts/{post_id}/replies/{reply_id}/block  이 이야기를 쓴 사람을 차단
 - GET    /api/v1/blocks                 차단한 사람 수
 - DELETE /api/v1/blocks                 차단 모두 풀기
 
@@ -15,6 +16,7 @@ from app.api.deps import get_star_store, require_anon
 from app.core.config import get_redis, get_settings
 from app.schemas.block import BlockClearResponse, BlockResponse, BlockSummary
 from app.services import block_store
+from app.services import star_systems as ss
 from app.services.rate_limit import Rule, enforce
 from app.services.star_store import StarStore
 
@@ -37,12 +39,38 @@ async def block_author(
     redis_client: redis.Redis = Depends(get_redis),
     store: StarStore = Depends(get_star_store),
 ):
-    """이 별을 쓴 사람의 별을 앞으로 목록·랭킹·실시간 스트림에서 보지 않습니다."""
+    """이 별을 쓴 사람의 별과 이야기를 앞으로 목록·랭킹·실시간 스트림에서 보지 않습니다."""
     await enforce(
         redis_client,
         Rule("react", anon_id, settings.rate_limit_reaction_per_minute, 60),
     )
     author = await block_store.author_of(redis_client, store, post_id)
+    return await _block(redis_client, anon_id, author)
+
+
+@router.post(
+    "/posts/{post_id}/replies/{reply_id}/block",
+    response_model=BlockResponse,
+    responses={404: {"description": "이야기가 없음"}, 400: {"description": "내 이야기거나 상한 초과"}},
+)
+async def block_reply_author(
+    post_id: str,
+    reply_id: str,
+    anon_id: str = Depends(require_anon),
+    redis_client: redis.Redis = Depends(get_redis),
+    store: StarStore = Depends(get_star_store),
+):
+    """이 이야기를 쓴 사람의 별과 이야기를 앞으로 보지 않습니다."""
+    await enforce(
+        redis_client,
+        Rule("react", anon_id, settings.rate_limit_reaction_per_minute, 60),
+    )
+    _, replies = await ss.star_author(redis_client, store, post_id)
+    author = next((r.get("author_id") for r in replies if r.get("id") == reply_id), None)
+    return await _block(redis_client, anon_id, author)
+
+
+async def _block(redis_client: redis.Redis, anon_id: str, author) -> BlockResponse:
     if author is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NOT_FOUND_DETAIL)
     if author == anon_id:

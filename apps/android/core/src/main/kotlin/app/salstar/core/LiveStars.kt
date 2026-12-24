@@ -57,6 +57,7 @@ object LiveStars {
                     brightness = event.brightness ?: s.brightness,
                     ttlSeconds = event.ttlSeconds ?: s.ttlSeconds,
                     tags = event.tags ?: s.tags,
+                    planets = event.planets ?: s.planets,
                 )
                 val fetched = if (event.ttlSeconds != null) nowMillis else cur.fetchedAtMillis
                 stars.toMutableList().also { it[i] = LiveStar(next, fetched) }

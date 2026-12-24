@@ -79,8 +79,10 @@ class LiveStarsTest {
             """{"id":"a","content":"안녕","created_at":"2026-12-24T00:00:00+00:00","ttl_seconds":600,"status":"active","new_field":1}""",
         )
         assertEquals("안녕", (born as StarEvent.Born).star.content)
-        val upd = StarEvent.parse("star.updated", """{"id":"a","views":4,"ttl_seconds":610}""") as StarEvent.Updated
+        val upd = StarEvent.parse("star.updated", """{"id":"a","views":4,"ttl_seconds":610,"planets":3}""") as StarEvent.Updated
         assertEquals(4, upd.views)
+        assertEquals(3, upd.planets)
+        assertNull(StarEvent.parse("reply.born", """{"id":"r","star_id":"a"}""")) // 이야기 화면은 아직 없음
         assertNull(upd.recommendations)
         assertEquals(StarEvent.Faded("a"), StarEvent.parse("star.faded", """{"id":"a"}"""))
         assertEquals(StarEvent.Resync, StarEvent.parse("resync", "{}"))

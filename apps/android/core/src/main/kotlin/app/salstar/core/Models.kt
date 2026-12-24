@@ -30,6 +30,8 @@ data class Star(
     val score: Int = 0,
     val brightness: Double = 0.0,
     val status: StarStatus = StarStatus.ACTIVE,
+    /** 이 별에 이어 쓴 이야기(행성) 수. 앱에서 이야기 화면은 다음 단계에서 붙입니다. */
+    val planets: Int = 0,
 )
 
 /** 자해·자살 관련 글에 서버가 함께 보내는 도움 안내 */
@@ -53,10 +55,11 @@ data class CreatedStar(
     val brightness: Double = 0.0,
     val status: StarStatus = StarStatus.ACTIVE,
     val support: SupportNotice? = null,
+    val planets: Int = 0,
 ) {
     fun toStar() = Star(
         id, contentType, content, createdAt, ttlSeconds, expiresAt, tags,
-        views, recommendations, reports, score, brightness, status,
+        views, recommendations, reports, score, brightness, status, planets,
     )
 }
 

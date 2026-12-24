@@ -15,7 +15,7 @@ struct StarSheet: View {
             } else {
                 Text(star.content).font(.body).textSelection(.enabled)
             }
-            Text("\(formatRemaining(live.remainingSeconds(at: model.now))) · 조회 \(star.views) · 공감 \(star.recommendations)")
+            Text("\(formatRemaining(live.remainingSeconds(at: model.now))) · 조회 \(star.views) · 공감 \(star.recommendations)" + (star.planets > 0 ? " · 이야기 \(star.planets)" : ""))
                 .font(.caption).foregroundStyle(dim)
             if !star.tags.isEmpty {
                 Text(star.tags.map { "#\($0)" }.joined(separator: " ")).font(.caption).foregroundStyle(dim)

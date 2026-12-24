@@ -157,7 +157,8 @@ private fun StarSheet(live: LiveStar, now: Long, busy: Boolean, vm: StarsViewMod
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            "${formatRemaining(live.remainingSeconds(now))} · 조회 ${star.views} · 공감 ${star.recommendations}",
+            "${formatRemaining(live.remainingSeconds(now))} · 조회 ${star.views} · 공감 ${star.recommendations}" +
+                if (star.planets > 0) " · 이야기 ${star.planets}" else "",
             style = MaterialTheme.typography.bodySmall,
             color = Dim,
         )

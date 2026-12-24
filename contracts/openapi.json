@@ -3910,7 +3910,7 @@
     },
     "/api/v1/posts/{post_id}/block": {
       "post": {
-        "description": "이 별을 쓴 사람의 별을 앞으로 목록·랭킹·실시간 스트림에서 보지 않습니다.",
+        "description": "이 별을 쓴 사람의 별과 이야기를 앞으로 목록·랭킹·실시간 스트림에서 보지 않습니다.",
         "operationId": "block_author_api_v1_posts__post_id__block_post",
         "parameters": [
           {
@@ -4336,6 +4336,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "List Replies",
         "tags": [
           "systems"
@@ -4422,6 +4427,69 @@
         "summary": "Create Reply",
         "tags": [
           "systems"
+        ]
+      }
+    },
+    "/api/v1/posts/{post_id}/replies/{reply_id}/block": {
+      "post": {
+        "description": "이 이야기를 쓴 사람의 별과 이야기를 앞으로 보지 않습니다.",
+        "operationId": "block_reply_author_api_v1_posts__post_id__replies__reply_id__block_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "title": "Post Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "reply_id",
+            "required": true,
+            "schema": {
+              "title": "Reply Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "내 이야기거나 상한 초과"
+          },
+          "404": {
+            "description": "이야기가 없음"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Block Reply Author",
+        "tags": [
+          "blocks"
         ]
       }
     },

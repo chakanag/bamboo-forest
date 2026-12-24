@@ -11,6 +11,7 @@ public enum StarEvent: Equatable, Sendable {
         public var brightness: Double?
         public var ttlSeconds: Int?
         public var tags: [String]?
+        public var planets: Int?
     }
 
     case born(Star)
@@ -42,7 +43,8 @@ public enum StarEvent: Equatable, Sendable {
                 score: obj["score"] as? Int,
                 brightness: (obj["brightness"] as? NSNumber)?.doubleValue,
                 ttlSeconds: obj["ttl_seconds"] as? Int,
-                tags: obj["tags"] as? [String]
+                tags: obj["tags"] as? [String],
+                planets: obj["planets"] as? Int
             ))
         case "star.blinded": return .blinded(id)
         case "star.faded": return .faded(id)

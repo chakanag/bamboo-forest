@@ -23,6 +23,7 @@ sealed interface StarEvent {
         val brightness: Double? = null,
         val ttlSeconds: Long? = null,
         val tags: List<String>? = null,
+        val planets: Int? = null,
     ) : StarEvent
     data class Blinded(val id: String) : StarEvent
     data class Faded(val id: String) : StarEvent
@@ -52,6 +53,7 @@ sealed interface StarEvent {
                     ttlSeconds = (obj["ttl_seconds"] as? JsonPrimitive)?.longOrNull,
                     tags = (obj["tags"] as? kotlinx.serialization.json.JsonArray)
                         ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
+                    planets = obj.int("planets"),
                 )
                 "star.blinded" -> Blinded(id)
                 "star.faded" -> Faded(id)

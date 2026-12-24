@@ -36,6 +36,7 @@ from app.schemas.post import (
 )
 from app.services import events
 from app.services import ip_quota
+from app.services import metrics
 from app.services import redis_service as rs
 from app.services.ai_service import AIService
 from app.services.blocklist_store import BlocklistStore
@@ -130,6 +131,7 @@ async def create_post(
             background_tasks.add_task(ai_service.tag_post, post_data["id"], post_data["content"])
 
         await events.publish(redis_client, events.STAR_BORN, post_data)
+        await metrics.record(redis_client, "stars", anon_id)
 
         support = (
             SupportNotice(message=verdict.support.message, phone=verdict.support.phone)
@@ -251,6 +253,9 @@ async def get_post(
             engagement = await redis_service.view_post(post_id, anon_id)
             if engagement.code == rs.OK:
                 await ip_quota.record(redis_client, "view", post_id, ip_hash)
+                await metrics.record(redis_client, "views", anon_id)
+            else:
+                await metrics.touch(redis_client, anon_id)
             if engagement.promoted or engagement.code == rs.PENDING_PERMANENT:
                 await _settle_promotion(redis_service, store, post_id)
             if engagement.promoted:
@@ -271,6 +276,7 @@ async def get_post(
             viewed = await store.react(post_id, anon_id, "view", settings.report_blind_threshold)
             if viewed.found and not viewed.duplicate:
                 await ip_quota.record(redis_client, "view", post_id, ip_hash)
+                await metrics.record(redis_client, "views", anon_id)
                 await events.publish(
                     redis_client, events.STAR_UPDATED, {"id": post_id, "views": viewed.views}
                 )
@@ -316,6 +322,7 @@ async def recommend_post(
         result = await redis_service.recommend_post(post_id, anon_id)
         if result.code == rs.OK:
             await ip_quota.record(redis_client, "recommend", post_id, ip_hash)
+            await metrics.record(redis_client, "recommends", anon_id)
 
         if result.code == rs.BLINDED:
             return PostRecommendResponse(
@@ -366,6 +373,7 @@ async def recommend_post(
             raise _not_found()
         if not stored.duplicate and stored.status != PostStatus.BLINDED.value:
             await ip_quota.record(redis_client, "recommend", post_id, ip_hash)
+            await metrics.record(redis_client, "recommends", anon_id)
         if stored.status == PostStatus.BLINDED.value:
             return PostRecommendResponse(
                 success=False,
@@ -429,6 +437,7 @@ async def report_post(
         outcome = await redis_service.report_post(post_id, anon_id)
         if outcome.code == rs.OK:
             await ip_quota.record(redis_client, "report", post_id, ip_hash)
+            await metrics.record(redis_client, "reports", anon_id)
 
         if outcome.code in (rs.OK, rs.DUPLICATE):
             duplicate = outcome.code == rs.DUPLICATE
@@ -452,6 +461,7 @@ async def report_post(
             raise _not_found()
         if not stored.duplicate:
             await ip_quota.record(redis_client, "report", post_id, ip_hash)
+            await metrics.record(redis_client, "reports", anon_id)
         if stored.newly_blinded:
             logger.warning(f"영원히 남는 별 블라인드됨: {post_id}")
             await events.publish(redis_client, events.STAR_BLINDED, {"id": post_id})

@@ -1,5 +1,6 @@
 """
-API 공통 의존성: 익명 사용자, 관리자, 클라이언트 IP, 영원히 남는 별 저장소, 금칙어 저장소
+API 공통 의존성: 익명 사용자, 관리자, 클라이언트 IP, 영원히 남는 별 저장소, 금칙어 저장소,
+베타 저장소(초대 코드·의견)
 """
 
 from typing import Optional
@@ -10,6 +11,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from app.core.admin import AdminSession, admin_enabled, verify_admin_token
 from app.core.anon import hash_ip, verify_token
 from app.core.config import get_settings
+from app.services.beta_store import SqliteBetaStore, build_beta_store
 from app.services.blocklist_store import BlocklistStore, build_blocklist_store
 from app.services.star_store import StarStore, build_star_store
 
@@ -26,6 +28,7 @@ _admin_bearer = HTTPBearer(
 
 _star_store: Optional[StarStore] = None
 _blocklist_store: Optional[BlocklistStore] = None
+_beta_store: Optional[SqliteBetaStore] = None
 
 
 def get_star_store() -> StarStore:
@@ -42,6 +45,14 @@ def get_blocklist_store() -> BlocklistStore:
     if _blocklist_store is None:
         _blocklist_store = build_blocklist_store(get_settings())
     return _blocklist_store
+
+
+def get_beta_store() -> SqliteBetaStore:
+    """초대 코드·의견 저장소 (프로세스당 하나)"""
+    global _beta_store
+    if _beta_store is None:
+        _beta_store = build_beta_store(get_settings())
+    return _beta_store
 
 
 async def require_admin(

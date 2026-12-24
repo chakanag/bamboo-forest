@@ -159,6 +159,20 @@ class Settings(BaseSettings):
     def turnstile_hostnames(self) -> list[str]:
         return [h.strip().lower() for h in self.turnstile_allowed_hostnames.split(",") if h.strip()]
 
+    # 클로즈드 베타
+    # True면 익명 토큰을 처음 받을 때 초대 코드가 있어야 합니다. 토큰이 있어야 별 쓰기·공감·
+    # 신고·의견 보내기를 할 수 있으므로, 토큰 발급 한 곳만 막으면 참여가 모두 막힙니다.
+    # 둘러보기(목록·상세·별자리)는 코드 없이도 됩니다. 코드는 관리자 화면에서 만듭니다.
+    beta_invite_required: bool = False
+    # 초대 코드·의견을 두는 SQLite 파일 (별 저장소 백엔드와 상관없이 항상 SQLite)
+    beta_store_sqlite_path: str = "data/beta.db"
+    # 의견은 이 기간이 지나면 자동으로 지웁니다 (0이면 지우지 않음)
+    feedback_retention_days: int = 90
+    rate_limit_feedback_per_hour: int = 5  # 익명 ID당 의견 보내기
+    rate_limit_feedback_ip_per_hour: int = 20  # IP당 의견 보내기
+    # 익명 사용 통계(하루 단위 숫자)를 남겨 두는 기간
+    metrics_retention_days: int = 400
+
     # 실시간 갱신 (SSE)
     sse_heartbeat_seconds: int = 15  # 연결 유지용 빈 메시지 간격
     sse_max_clients: int = 1000  # 프로세스당 동시 구독 수 상한

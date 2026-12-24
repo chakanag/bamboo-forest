@@ -17,7 +17,10 @@
 | `deploy/env.production.example` | 운영 환경 변수 견본 (꼭 넣을 값 표시) |
 | `deploy/compose.no-caddy.yml`, `deploy/nginx.example.conf` | 서버에 이미 nginx 등이 80/443을 쓸 때 |
 | `deploy/bootstrap.sh` | 서버 첫 설치: 도커, 스왑, 비밀 값 생성, DNS 확인, 실행까지 한 번에 |
-| `deploy/smoke-test.sh` | 띄운 뒤 웹·API·토큰·별 쓰기·실시간 연결을 한 번씩 확인 |
+| `deploy/smoke-test.sh` | 띄운 뒤 웹·API·상태 확인·토큰·별 쓰기·실시간 연결을 한 번씩 확인 |
+| `deploy/backup.sh`, `deploy/restore.sh` | SQLite·Redis 백업 파일 만들기, 그 파일로 되돌리기 |
+| `deploy/watchdog.sh`, `deploy/install-ops.sh` | 서버 감시(상태·컨테이너·디스크·백업·인증서), 매일 백업·5분 감시 타이머 설치 |
+| `.github/workflows/uptime.yml` | 15분마다 바깥에서 가동 확인, 실패하면 GitHub 메일 |
 | `.github/workflows/ci.yml` | PR마다 API 테스트, 웹 검사·빌드, 운영 묶음 스모크 테스트 |
 
 ---
@@ -145,18 +148,54 @@ docker compose --env-file .env.production -f docker-compose.prod.yml up -d --bui
 docker image prune -f
 ```
 
-### 백업
+### 백업과 복구
 
-- 영원히 남는 별과 금칙어는 `api_data` 볼륨의 SQLite 파일(`/app/data/stars.db`)에 있습니다.
-  ```bash
-  docker compose --env-file .env.production -f docker-compose.prod.yml exec api \
-    python -c "import sqlite3; s=sqlite3.connect('/app/data/stars.db'); d=sqlite3.connect('/app/data/backup.db'); s.backup(d)"
-  docker compose --env-file .env.production -f docker-compose.prod.yml cp api:/app/data/backup.db ./stars-$(date +%F).db
-  ```
-- 사라지는 별은 Redis에만 있어 원래 백업 대상이 아닙니다.
-- Lightsail 자동 스냅샷을 켜면 서버 전체가 백업되지만 용량에 따라 요금이 붙습니다.
-- 백업 파일에도 별 본문과 익명 ID가 들어 있습니다. 내 컴퓨터로 받았다면 안전한 곳에 두고,
-  관리자가 지운 별은 백업에서도 지워지도록 오래된 백업은 정해 둔 기간이 지나면 지우세요.
+`deploy/backup.sh`가 영원히 남는 별·금칙어·초대 코드·의견(SQLite 파일들)과 Redis(살아 있는 별,
+익명 통계)를 서비스를 멈추지 않고 파일 하나(`~/salstar-backups/salstar-날짜.tar.gz`)로 만듭니다.
+14일(`BACKUP_KEEP_DAYS`)보다 오래된 백업은 지웁니다.
+
+```bash
+bash deploy/backup.sh                                  # 지금 한 번
+bash deploy/install-ops.sh                             # 매일 04:30(한국 시간) 자동 + 5분마다 감시 (한 번만)
+ls -lh ~/salstar-backups/                              # 백업 목록
+bash deploy/restore.sh ~/salstar-backups/salstar-20261224-043000.tar.gz   # 복구 ("복구"라고 입력)
+```
+
+복구는 지금 상태를 먼저 한 번 백업한 뒤 api·redis를 잠깐 멈추고 되돌립니다(수십 초). 백업한 뒤에 생긴
+별·의견은 사라집니다. CI가 PR마다 백업 → 복구를 실제로 해 보고 데이터가 돌아오는지 확인합니다.
+
+백업은 같은 서버 디스크에 있어서 서버가 통째로 사라지면 함께 사라집니다. 서버 밖에 두려면 아래 중에서 고르세요.
+
+| 방법 | 비용 | 할 일 |
+| --- | --- | --- |
+| 가끔 내 Mac으로 받기 | 0달러 | `scp -i <키 파일>.pem ec2-user@<서버 주소>:~/salstar-backups/salstar-*.tar.gz .` |
+| Lightsail 자동 스냅숏 (서버 전체, 매일) | 저장 용량 GB당 월 0.05달러 | 콘솔 → 인스턴스 → 스냅숏 → 자동 스냅숏 켜기 |
+
+백업 파일에도 별 본문과 익명 ID가 들어 있습니다. 내 컴퓨터로 받았다면 안전한 곳에 두고,
+개인정보처리방침의 "백업 보관 기간"이 지나면 지우세요.
+
+### 모니터링 (가동 감시, 오류, 디스크)
+
+| 무엇 | 어떻게 | 비용·계정 |
+| --- | --- | --- |
+| 바깥에서 가동 감시 | `.github/workflows/uptime.yml`: 15분마다 `/api/v1/health`와 첫 화면, 인증서 남은 기간 확인. 실패하면 GitHub가 메일을 보냄 | 0달러, 계정 그대로 |
+| 서버 안 감시 | `deploy/watchdog.sh` (install-ops.sh가 5분마다 실행): 상태 확인, 컨테이너 healthy, 디스크 80%, 마지막 백업 26시간, 인증서 14일 | 0달러 |
+| 오류 | 5xx가 나면 관리자 화면 "베타 지표"의 오류 수와 최근 오류 목록에 남음. 자세한 내용은 `docker compose ... logs api` | 0달러 |
+| 알림 받을 곳 (선택) | `deploy/ops.env`의 `ALERT_WEBHOOK_URL`에 Discord·Slack 웹훅이나 ntfy 주소 | 0달러, 그 서비스 계정 필요 |
+
+`/api/v1/health`는 Redis와 저장소가 응답하면 200, 아니면 503을 줍니다(자세한 이유는 서버 로그에만).
+`/health`는 컨테이너 헬스 체크용이라 Redis 없이도 답합니다.
+
+GitHub 예약 실행은 몇 분씩 늦을 수 있습니다. 더 빠르고 확실한 감시가 필요하면 외부 서비스를 더할 수 있어요
+(새 계정이 필요해서 운영자가 정함, 2026년 12월 23일 가격 페이지 확인).
+
+| 서비스 | 무료로 되는 것 | 유료 |
+| --- | --- | --- |
+| UptimeRobot | 모니터 50개, 5분 간격, Discord 등 알림 | Solo 월 9~10유로부터 (1분 간격) |
+| Healthchecks.io | 체크 20개. `WATCHDOG_PING_URL`·`HEALTHCHECK_PING_URL`에 넣으면 서버가 꺼져 신호가 끊겨도 알려 줌 | 월 5달러부터 |
+
+출처: [UptimeRobot 가격](https://uptimerobot.com/pricing/), [Healthchecks.io 가격](https://healthchecks.io/pricing),
+[Lightsail 가격](https://aws.amazon.com/lightsail/pricing/)
 
 ### 서버 보안 점검 (운영자가 직접)
 
@@ -199,8 +238,19 @@ compose가 알아서 넣는 값: `DEBUG=False`, `REDIS_HOST=redis`, `TRUST_FORWA
 
 ---
 
-## 5. 아직 남은 것 (배포 후)
+## 5. 클로즈드 베타 운영
 
-- 모니터링: 무료 외부 감시 서비스로 `https://도메인/` 확인 (로그는 용량 기준으로 순환됨)
+1. `.env.production`에 `BETA_INVITE_REQUIRED=True`를 넣고 `docker compose --env-file .env.production -f docker-compose.prod.yml up -d`
+2. `https://도메인/admin` → 초대 코드 만들기 (메모·사용 한도) → "링크 복사"로 초대 링크(`/?invite=코드`)를 보냄
+3. 코드 없이 들어온 사람은 둘러보기만 되고, 별을 띄우거나 공감할 때 코드를 물어봅니다.
+4. 매일 관리자 화면에서 베타 지표·새 의견·오류를 봅니다.
+5. 베타 동안은 검색엔진에 나오지 않습니다(`X-Robots-Tag: noindex`). 정식 공개 때 `.env.production`에
+   `SALSTAR_ROBOTS_TAG=all`, `BETA_INVITE_REQUIRED=False`로 바꾸고 `up -d`.
+
+스모크 테스트를 베타 중에 돌릴 때는 운영자용 코드를 하나 만들어 `SMOKE_INVITE_CODE=코드 bash deploy/smoke-test.sh https://salstar.app`
+(주지 않으면 읽기만 확인합니다).
+
+## 6. 아직 남은 것
+
 - 이미지를 CI에서 빌드해 GHCR에 올리고 서버는 받기만 하기 (작은 서버의 빌드 부담 줄이기)
 - Supabase로 옮길지 결정 (지금은 SQLite로 충분)

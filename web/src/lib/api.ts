@@ -5,13 +5,23 @@
  * - 쓰기·공감·신고는 익명 토큰이 필요해서, 없으면 먼저 받아 기기에 저장합니다.
  * - 저장된 토큰이 서버에서 거절되면(서버 키가 바뀐 경우 등) 버리고 새로 받아 한 번 다시 시도합니다.
  * - 서버가 토큰을 줄 때 사람 확인을 요구하면(403 HUMAN_CHECK_REQUIRED) 사람 확인을 거쳐 다시 요청합니다.
+ * - 클로즈드 베타에서 초대 코드를 요구하면(403 INVITE_REQUIRED / INVITE_INVALID) 코드를 구해 다시 요청합니다.
  */
 
 import { createTurnstileCheck, HumanCheckError, type HumanCheck } from "./humanCheck";
+import {
+  captureInviteFromUrl,
+  createInvitePrompt,
+  forgetInvite,
+  InviteCancelled,
+  type InvitePrompt,
+} from "./invite";
 
 import type {
   AnonToken,
+  BetaInfo,
   CreatedStar,
+  FeedbackKind,
   RejectReason,
   RecommendResult,
   ReportResult,
@@ -53,7 +63,15 @@ export interface ApiClientOptions {
   fetch?: typeof fetch;
   /** 서버가 사람 확인을 요구할 때 응답 토큰을 받아 오는 함수 (없으면 확인 없이 실패) */
   humanCheck?: HumanCheck | null;
+  /** 서버가 초대 코드를 요구할 때 코드를 받아 오는 함수 (없으면 코드 없이 실패) */
+  invite?: InvitePrompt | null;
+  /** 토큰을 받으면 불립니다 (저장해 둔 초대 코드 지우기 등) */
+  onTokenIssued?: () => void;
 }
+
+const HUMAN_CHECK_ATTEMPTS = 2;
+const INVITE_ATTEMPTS = 3;
+const INVITE_CODES = new Set(["INVITE_REQUIRED", "INVITE_INVALID"]);
 
 /** FastAPI 에러 본문에서 사람이 읽을 메시지를 꺼냅니다. */
 export function errorMessage(body: unknown, status: number): string {
@@ -103,6 +121,8 @@ export function createApiClient({
   storage = null,
   fetch: fetchImpl,
   humanCheck = null,
+  invite = null,
+  onTokenIssued,
 }: ApiClientOptions) {
   const root = baseUrl.replace(/\/+$/, "");
   const doFetch: typeof fetch = fetchImpl ?? ((...args) => globalThis.fetch(...args));
@@ -170,52 +190,64 @@ export function createApiClient({
     if (existing) return existing;
     if (!pending) {
       pending = (async () => {
-        const issue = async (turnstileToken?: string) =>
-          parse<AnonToken>(
+        const issue = async (turnstileToken?: string, inviteCode?: string) => {
+          const body: Record<string, string> = {};
+          if (turnstileToken) body.turnstile_token = turnstileToken;
+          if (inviteCode) body.invite_code = inviteCode;
+          return parse<AnonToken>(
             await raw(
               "/api/v1/auth/anonymous",
-              turnstileToken
-                ? { method: "POST", body: JSON.stringify({ turnstile_token: turnstileToken }) }
+              Object.keys(body).length
+                ? { method: "POST", body: JSON.stringify(body) }
                 : { method: "POST" },
               null,
             ),
           );
+        };
+        // 사람 확인 응답 토큰은 한 번만 쓸 수 있습니다. 서버는 초대 코드가 없으면 확인 토큰을
+        // 쓰지 않고 INVITE_REQUIRED를 주므로 그때는 같은 확인 토큰을 다시 보내고,
+        // 코드가 틀렸을 때(INVITE_INVALID)는 확인 토큰이 쓰였으니 새로 받습니다.
+        let checkToken: string | undefined;
+        let inviteCode: string | undefined;
+        let humanAttempts = 0;
+        let inviteAttempts = 0;
         let issued: AnonToken;
-        try {
-          issued = await issue();
-        } catch (e) {
-          if (!(e instanceof ApiError) || e.code !== "HUMAN_CHECK_REQUIRED" || !e.siteKey) throw e;
-          if (!humanCheck) throw e;
-          // 사람 확인 응답 토큰은 한 번만 쓸 수 있어서, 실패하면 위젯을 새로 띄워 한 번 더 해 봅니다.
-          let attempt = 0;
-          let siteKey = e.siteKey;
-          for (;;) {
-            let checkToken: string;
-            try {
-              checkToken = await humanCheck(siteKey);
-            } catch (checkError) {
-              const message =
-                checkError instanceof HumanCheckError ? checkError.message : "사람 확인을 하지 못했어요.";
-              throw new ApiError(message, 403, null, null, "HUMAN_CHECK_FAILED");
-            }
-            try {
-              issued = await issue(checkToken);
-              break;
-            } catch (again) {
-              attempt += 1;
-              if (
-                attempt >= 2 ||
-                !(again instanceof ApiError) ||
-                again.code !== "HUMAN_CHECK_REQUIRED" ||
-                !again.siteKey
-              ) {
-                throw again;
+        for (;;) {
+          try {
+            issued = await issue(checkToken, inviteCode);
+            break;
+          } catch (e) {
+            if (!(e instanceof ApiError)) throw e;
+            if (e.code === "HUMAN_CHECK_REQUIRED" && e.siteKey && humanCheck) {
+              if (humanAttempts >= HUMAN_CHECK_ATTEMPTS) throw e;
+              humanAttempts += 1;
+              try {
+                checkToken = await humanCheck(e.siteKey);
+              } catch (checkError) {
+                const message =
+                  checkError instanceof HumanCheckError ? checkError.message : "사람 확인을 하지 못했어요.";
+                throw new ApiError(message, 403, null, null, "HUMAN_CHECK_FAILED");
               }
-              siteKey = again.siteKey;
+              continue;
             }
+            if (e.code && INVITE_CODES.has(e.code) && invite) {
+              if (inviteAttempts >= INVITE_ATTEMPTS) throw e;
+              inviteAttempts += 1;
+              if (e.code === "INVITE_INVALID") checkToken = undefined;
+              try {
+                inviteCode = await invite({ code: e.code, message: e.message });
+              } catch (inviteError) {
+                const message =
+                  inviteError instanceof InviteCancelled ? inviteError.message : "초대 코드를 확인하지 못했어요.";
+                throw new ApiError(message, 403, null, null, "INVITE_CANCELLED");
+              }
+              continue;
+            }
+            throw e;
           }
         }
         writeToken(issued.token);
+        onTokenIssued?.();
         return issued.token;
       })().finally(() => {
         pending = null;
@@ -269,6 +301,15 @@ export function createApiClient({
       request<RecommendResult>(`/api/v1/posts/${id(postId)}/recommend`, { method: "POST" }, "required"),
     report: (postId: string) =>
       request<ReportResult>(`/api/v1/posts/${id(postId)}/report`, { method: "POST" }, "required"),
+    /** 베타 설정 (초대 코드가 필요한지) */
+    beta: () => request<BetaInfo>("/api/v1/auth/beta"),
+    /** 의견 보내기 (버그 신고·제안). 익명 토큰이 필요합니다. */
+    sendFeedback: (kind: FeedbackKind, message: string, page = "") =>
+      request<{ id: number; message: string }>(
+        "/api/v1/feedback",
+        { method: "POST", body: JSON.stringify({ kind, message, page }) },
+        "required",
+      ),
   };
 }
 
@@ -282,10 +323,14 @@ let browserClient: ApiClient | null = null;
 export function getApi(): ApiClient {
   if (!browserClient) {
     const inBrowser = typeof window !== "undefined";
+    const storage = inBrowser ? window.localStorage : null;
+    if (inBrowser) captureInviteFromUrl(window, storage);
     browserClient = createApiClient({
       baseUrl: API_URL,
-      storage: inBrowser ? window.localStorage : null,
+      storage,
       humanCheck: inBrowser ? createTurnstileCheck() : null,
+      invite: inBrowser ? createInvitePrompt(document, storage) : null,
+      onTokenIssued: () => forgetInvite(storage),
     });
   }
   return browserClient;

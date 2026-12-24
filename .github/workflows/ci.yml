@@ -78,6 +78,37 @@ jobs:
         run: docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build --wait --wait-timeout 180
       - name: 스모크 테스트
         run: bash deploy/smoke-test.sh https://localhost:8443
+      - name: 베타 상태 확인 주소
+        run: curl -fsSk https://localhost:8443/api/v1/health
+      - name: 백업하고 복구하기
+        run: |
+          base=https://localhost:8443
+          token=$(curl -fsSk -X POST "$base/api/v1/auth/anonymous" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
+          curl -fsSk -X POST "$base/api/v1/feedback" -H "Authorization: Bearer $token" \
+            -H 'Content-Type: application/json' -d '{"kind":"bug","message":"백업 전 의견"}'
+          star=$(curl -fsSk -X POST "$base/api/v1/posts/" -H "Authorization: Bearer $token" \
+            -H 'Content-Type: application/json' -d '{"content":"백업 전 별"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+          BACKUP_DIR=/tmp/salstar-backups bash deploy/backup.sh
+          archive=$(ls -1t /tmp/salstar-backups/salstar-*.tar.gz | head -1)
+          tar -tzf "$archive"
+
+          # 백업한 뒤에 생긴 것은 복구하면 사라져야 합니다.
+          curl -fsSk -X POST "$base/api/v1/feedback" -H "Authorization: Bearer $token" \
+            -H 'Content-Type: application/json' -d '{"kind":"bug","message":"백업 뒤 의견"}'
+          YES=1 BACKUP_DIR=/tmp/salstar-backups bash deploy/restore.sh "$archive"
+
+          curl -fsSk "$base/api/v1/posts/$star" | grep -q '백업 전 별'
+          count=$(docker compose --env-file .env.production -f docker-compose.prod.yml exec -T api \
+            python -c "import sqlite3; print(sqlite3.connect('/app/data/beta.db').execute('select count(*) from feedback').fetchone()[0])")
+          echo "복구 뒤 의견 수: $count"
+          test "$count" = "1"
+          bash deploy/smoke-test.sh https://localhost:8443
+      - name: 서버 감시 스크립트
+        run: |
+          printf 'BACKUP_DIR=/tmp/salstar-backups\nCERT_WARN_DAYS=0\n' > deploy/ops.env
+          # CI에서는 도메인이 localhost:8443이라 상태 확인 주소만 직접 봅니다.
+          SALSTAR_DOMAIN=localhost:8443 bash deploy/watchdog.sh || true
+          bash -n deploy/install-ops.sh
       - name: 실패하면 로그 보기
         if: failure()
         run: docker compose --env-file .env.production -f docker-compose.prod.yml logs --no-color --tail 200

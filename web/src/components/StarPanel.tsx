@@ -217,7 +217,7 @@ export default function StarPanel({
 
           {(permanent || left > 0 || blinded) && (
             <StoriesSection
-              key={star.id}
+              key={`stories:${star.id}`}
               star={shown ?? star}
               minPlanets={minPlanets}
               onStarChange={patchStar}
@@ -225,7 +225,9 @@ export default function StarPanel({
             />
           )}
 
-          {children}
+          {/* 아래에 붙는 칸(행성계 잇기 등)은 따로 감싸서, 그 key가 이야기 칸의 key와
+              겹쳐도 React가 이야기 칸을 거듭 붙이지 않게 합니다. */}
+          {children && <div className="panel-extra">{children}</div>}
         </>
       )}
     </aside>

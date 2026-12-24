@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import Pending from "@/components/Pending";
+import PolicyChange from "@/components/PolicyChange";
 import SiteFooter from "@/components/SiteFooter";
 import { DEFAULTS, PENDING } from "@/lib/legal";
 import { APP_NAME, APP_NAME_KO } from "@/lib/site";
@@ -21,6 +22,11 @@ export default function TermsPage() {
       <p className="muted">
         시행일: <Pending value={PENDING.termsEffectiveDate} label="시행일" />
       </p>
+
+      <PolicyChange>
+        선택 가입이 생깁니다. 제2조(계정), 제3조(가입, 복구 코드, 탈퇴), 제4조(탈퇴할 때 별), 제5조(다른 사람의 계정)가
+        바뀝니다. 가입하지 않고 쓰는 방법은 그대로입니다.
+      </PolicyChange>
 
       <h2>제1조 목적</h2>
       <p>
@@ -43,6 +49,9 @@ export default function TermsPage() {
         <li>
           <strong>익명 ID</strong>: 가입 없이 기기마다 하나씩 발급하는 임의 식별값.
         </li>
+        <li>
+          <strong>계정</strong>: 여러 기기의 익명 ID를 하나로 잇는 것. 이름이나 이메일 없이 패스키와 복구 코드로 만듭니다.
+        </li>
       </ul>
 
       <h2>제3조 이용</h2>
@@ -53,6 +62,16 @@ export default function TermsPage() {
           있습니다.
         </li>
         <li>서비스는 무료입니다.</li>
+        <li>
+          가입은 선택입니다. 가입하지 않아도 모든 기능을 쓸 수 있고, 가입하면 다른 기기에서도 내 별을 이어 볼 수 있습니다.
+        </li>
+        <li>
+          복구 코드는 이용자가 직접 보관합니다. 서비스는 이용자를 확인할 연락처를 받지 않으므로,{" "}
+          <strong>패스키와 복구 코드를 모두 잃으면 운영자도 계정을 되찾아 줄 수 없습니다.</strong>
+        </li>
+        <li>
+          가입한 이용자는 언제든지 <Link href="/me">내 별</Link>에서 탈퇴할 수 있습니다.
+        </li>
       </ol>
 
       <h2>제4조 별과 권리</h2>
@@ -65,7 +84,11 @@ export default function TermsPage() {
           살아 있는 별은 수명이 끝나면 지워지고 되살릴 수 없습니다. 영원히 남는 별은 운영자가 지우기 전까지 남습니다.
         </li>
         <li>
-          작성자가 직접 별을 지우는 기능은 아직 없습니다. 지워야 할 별은{" "}
+          탈퇴할 때는 띄운 별과 쓴 이야기를 모두 지우거나, 글은 남기고 작성자 기록만 지울 수 있습니다. 별을 지우면 그 별에
+          다른 사람이 이어 쓴 이야기도 함께 사라집니다. 둘 다 되돌릴 수 없습니다.
+        </li>
+        <li>
+          별을 하나씩 골라 직접 지우는 기능은 아직 없습니다. 지워야 할 별은{" "}
           <Link href="/privacy">개인정보처리방침</Link>의 연락처로 알려 주세요.
         </li>
       </ol>
@@ -76,6 +99,7 @@ export default function TermsPage() {
         <li>명예를 훼손하거나 모욕·괴롭힘·혐오를 담은 글</li>
         <li>음란물, 불법 정보, 다른 사람의 저작권을 침해하는 글</li>
         <li>익명 ID를 여러 개 받거나 자동화 도구를 써서 공감·신고·조회를 조작하는 일</li>
+        <li>다른 사람의 복구 코드나 로그인 상태를 써서 그 사람의 계정에 들어가는 일</li>
         <li>초대 코드를 사고팔거나 공개된 곳에 퍼뜨리는 일</li>
         <li>서비스를 공격하거나 정상 운영을 방해하는 일</li>
       </ul>

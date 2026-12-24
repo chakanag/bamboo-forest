@@ -11,6 +11,7 @@ import { useStars } from "@/lib/useStars";
 import Composer from "./Composer";
 import GalaxyPanel from "./GalaxyPanel";
 import LinksSection from "./LinksSection";
+import PolicyNotice from "./PolicyNotice";
 import SiteFooter from "./SiteFooter";
 import StarList from "./StarList";
 import StarPanel from "./StarPanel";
@@ -100,10 +101,14 @@ export default function HomeClient({ initialStarId }: Props) {
           <p className="muted tagline">
             {inviteOnly ? "지금은 초대받은 분만 별을 띄울 수 있어요. 둘러보기는 누구나 할 수 있어요." : APP_TAGLINE}
           </p>
+          <PolicyNotice />
         </div>
         <div className="topbar-actions">
           <Link className="button" href="/constellation">
             별자리
+          </Link>
+          <Link className="button" href="/me">
+            내 별
           </Link>
           <button
             onClick={() => setView(view === "universe" ? "list" : "universe")}

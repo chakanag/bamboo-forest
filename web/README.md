@@ -30,6 +30,7 @@ API 서버 `.env`에 `ADMIN_PASSWORD`(12자 이상)를 넣고 켠 뒤 `http://lo
 | `/constellation` | 별자리: 영원히 남은 별을 이은 그림(서버에서 SVG로 그림)과 목록, 60개씩 쪽 나눔 |
 | `/star/[id]` | 별 공유 링크. 살아 있는 별은 우주에서 그 별을 열어 두고, 사라진 별은 "이 별은 사라졌어요" 안내를 보여 줌 |
 | `/star/[id]/opengraph-image` | 카카오톡·X 등에 붙였을 때 보이는 미리보기 이미지(1200×630). 가려진 별은 글을 그리지 않음 |
+| `/me` | 내 별: 내가 띄운 별과 쓴 이야기, 선택 가입·로그인, 계정 관리(패스키, 복구 코드, 로그아웃, 탈퇴) |
 | `/offline` | 인터넷이 끊겼을 때 서비스 워커가 보여 주는 화면 |
 | `/admin` | 관리자 화면 (아래) |
 
@@ -54,6 +55,7 @@ npm run typecheck
 npm run lint
 npm test                                  # 단위 테스트
 E2E_API_URL=http://localhost:8000 npx vitest run src/lib/api.e2e.test.ts   # 켜 둔 API와 실제 연결 확인
+E2E_API_URL=http://localhost:8000 npx vitest run src/components/account/me.e2e.test.ts   # 가입·로그인·탈퇴를 화면으로
 npm run build
 ```
 
@@ -62,6 +64,7 @@ npm run build
 | 위치 | 하는 일 |
 | --- | --- |
 | `src/lib/api.ts` | API 클라이언트. 익명 토큰을 받아 `localStorage`에 두고, 쓰기·공감·신고에 붙여 보냄. 거절된 토큰은 새로 받아 한 번 다시 시도 |
+| `src/lib/passkey.ts`, `src/components/account/` | 패스키 만들기·쓰기, 내 별 화면과 가입·로그인·탈퇴 창 |
 | `src/lib/stars.ts` | 별 자리(id로 고정), 크기, 밝기, 남은 수명, 별자리 선 계산 (순수 함수) |
 | `src/lib/useStars.ts` | 살아 있는 별 + 영원히 남는 별을 20초마다 새로 고침 |
 | `src/components/universe/scene.ts` | PixiJS 별 우주. 끌어서 둘러보기, 반짝임, 태어나고 사라지는 애니메이션 |

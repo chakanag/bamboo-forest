@@ -71,9 +71,13 @@ export interface LiveStar extends Star {
   fetchedAt: number;
 }
 
-/** 베타 설정 (GET /api/v1/auth/beta) */
+/** 처음 열릴 때 보는 설정 (GET /api/v1/auth/beta) */
 export interface BetaInfo {
   invite_required: boolean;
+  /** 선택 가입을 받고 있는지 */
+  signup_open: boolean;
+  /** 아직 안 열었으면 가입을 여는 날 (YYYY-MM-DD) */
+  signup_opens_on: string | null;
 }
 
 /** 의견 종류: 버그, 제안, 기타 */
@@ -170,4 +174,48 @@ export interface Cosmos {
   galaxies: Galaxy[];
   system_min_planets: number;
   galaxy_min_systems: number;
+}
+
+/** 패스키를 만들거나 쓸 때 서버가 주는 설정 (바이트 값은 base64url) */
+export interface PasskeyOptionsJson {
+  challenge: string;
+  [key: string]: unknown;
+}
+
+export interface PasskeyCeremony {
+  ceremony_id: string;
+  public_key: PasskeyOptionsJson;
+}
+
+/** 로그인 결과 */
+export interface SessionIssued {
+  token: string;
+  /** 이 기기의 익명 ID(와 별)가 이번에 계정에 이어졌는지 */
+  linked_device: boolean;
+}
+
+export interface SignupResult extends SessionIssued {
+  /** 지금 한 번만 보여 주는 복구 코드 */
+  recovery_code: string;
+}
+
+export interface PasskeyInfo {
+  id: number;
+  created_at: string;
+  last_used_at: string | null;
+  synced: boolean;
+}
+
+export interface AccountInfo {
+  created_at: string;
+  recovery_created_at: string;
+  passkeys: PasskeyInfo[];
+  sessions: number;
+}
+
+/** 내가 띄운 별과 쓴 이야기 (나에게만 보임) */
+export interface MyStars {
+  stars: Star[];
+  stories: { reply: Reply; star: Star }[];
+  has_account: boolean;
 }

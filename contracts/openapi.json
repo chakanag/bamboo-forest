@@ -1,6 +1,40 @@
 {
   "components": {
     "schemas": {
+      "AccountInfo": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "passkeys": {
+            "items": {
+              "$ref": "#/components/schemas/PasskeyInfo"
+            },
+            "title": "Passkeys",
+            "type": "array"
+          },
+          "recovery_created_at": {
+            "format": "date-time",
+            "title": "Recovery Created At",
+            "type": "string"
+          },
+          "sessions": {
+            "description": "로그인한 기기 수 (이 기기 포함)",
+            "title": "Sessions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "created_at",
+          "recovery_created_at",
+          "passkeys",
+          "sessions"
+        ],
+        "title": "AccountInfo",
+        "type": "object"
+      },
       "AdminLoginRequest": {
         "properties": {
           "name": {
@@ -285,12 +319,31 @@
         "type": "object"
       },
       "BetaInfo": {
-        "description": "웹이 처음 열릴 때 보는 베타 설정",
+        "description": "웹이 처음 열릴 때 보는 설정: 베타 초대 코드, 선택 가입",
         "properties": {
           "invite_required": {
             "description": "익명 ID를 받을 때 초대 코드가 필요한지",
             "title": "Invite Required",
             "type": "boolean"
+          },
+          "signup_open": {
+            "default": true,
+            "description": "선택 가입을 받고 있는지",
+            "title": "Signup Open",
+            "type": "boolean"
+          },
+          "signup_opens_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "아직 안 열었으면 가입을 여는 날",
+            "title": "Signup Opens On"
           }
         },
         "required": [
@@ -1256,6 +1309,19 @@
         "title": "LinkSuggestionResponse",
         "type": "object"
       },
+      "LoggedOutOthers": {
+        "properties": {
+          "logged_out": {
+            "title": "Logged Out",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "logged_out"
+        ],
+        "title": "LoggedOutOthers",
+        "type": "object"
+      },
       "MetricsDay": {
         "properties": {
           "active": {
@@ -1361,6 +1427,163 @@
           "recent_errors"
         ],
         "title": "MetricsSummary",
+        "type": "object"
+      },
+      "MyStarsResponse": {
+        "description": "내가 띄운 별과 쓴 이야기 (나에게만 보임)",
+        "properties": {
+          "has_account": {
+            "description": "가입한 상태로 봤는지",
+            "title": "Has Account",
+            "type": "boolean"
+          },
+          "stars": {
+            "items": {
+              "$ref": "#/components/schemas/PostResponse"
+            },
+            "title": "Stars",
+            "type": "array"
+          },
+          "stories": {
+            "items": {
+              "$ref": "#/components/schemas/MyStory"
+            },
+            "title": "Stories",
+            "type": "array"
+          }
+        },
+        "required": [
+          "stars",
+          "stories",
+          "has_account"
+        ],
+        "title": "MyStarsResponse",
+        "type": "object"
+      },
+      "MyStory": {
+        "properties": {
+          "reply": {
+            "$ref": "#/components/schemas/ReplyResponse"
+          },
+          "star": {
+            "$ref": "#/components/schemas/PostResponse",
+            "description": "이 이야기가 이어진 별"
+          }
+        },
+        "required": [
+          "reply",
+          "star"
+        ],
+        "title": "MyStory",
+        "type": "object"
+      },
+      "PasskeyInfo": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "synced": {
+            "description": "iCloud 키체인·Google 비밀번호 관리자 등에 동기화되는지",
+            "title": "Synced",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "synced"
+        ],
+        "title": "PasskeyInfo",
+        "type": "object"
+      },
+      "PasskeyLogin": {
+        "properties": {
+          "ceremony_id": {
+            "description": "options 응답의 ceremony_id",
+            "maxLength": 64,
+            "minLength": 8,
+            "title": "Ceremony Id",
+            "type": "string"
+          },
+          "credential": {
+            "description": "WebAuthn 응답 (toJSON 모양)",
+            "title": "Credential",
+            "type": "object"
+          },
+          "link_device": {
+            "default": true,
+            "description": "이 기기의 익명 토큰을 함께 보냈으면 그 별도 계정에 이을지",
+            "title": "Link Device",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ceremony_id",
+          "credential"
+        ],
+        "title": "PasskeyLogin",
+        "type": "object"
+      },
+      "PasskeyOptions": {
+        "description": "패스키를 만들거나 쓸 때 기기에 넘길 설정",
+        "properties": {
+          "ceremony_id": {
+            "description": "결과를 보낼 때 함께 보내는 값 (한 번만 쓸 수 있음)",
+            "title": "Ceremony Id",
+            "type": "string"
+          },
+          "public_key": {
+            "description": "WebAuthn publicKey 설정 (JSON 모양, 바이트 값은 base64url)",
+            "title": "Public Key",
+            "type": "object"
+          }
+        },
+        "required": [
+          "ceremony_id",
+          "public_key"
+        ],
+        "title": "PasskeyOptions",
+        "type": "object"
+      },
+      "PasskeyResult": {
+        "description": "기기가 돌려준 패스키 응답",
+        "properties": {
+          "ceremony_id": {
+            "description": "options 응답의 ceremony_id",
+            "maxLength": 64,
+            "minLength": 8,
+            "title": "Ceremony Id",
+            "type": "string"
+          },
+          "credential": {
+            "description": "WebAuthn 응답 (toJSON 모양)",
+            "title": "Credential",
+            "type": "object"
+          }
+        },
+        "required": [
+          "ceremony_id",
+          "credential"
+        ],
+        "title": "PasskeyResult",
         "type": "object"
       },
       "PostCreate": {
@@ -1782,7 +2005,8 @@
           },
           "status": {
             "$ref": "#/components/schemas/PostStatus",
-            "default": "active"
+            "default": "active",
+            "description": "게시글 상태"
           },
           "tags": {
             "description": "AI가 생성한 태그 목록",
@@ -1853,6 +2077,55 @@
           "kind"
         ],
         "title": "RecentError",
+        "type": "object"
+      },
+      "RecoveryCodeInput": {
+        "properties": {
+          "recovery_code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Recovery Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recovery_code"
+        ],
+        "title": "RecoveryCodeInput",
+        "type": "object"
+      },
+      "RecoveryCodeIssued": {
+        "properties": {
+          "recovery_code": {
+            "description": "지금 한 번만 보여 주는 복구 코드",
+            "title": "Recovery Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recovery_code"
+        ],
+        "title": "RecoveryCodeIssued",
+        "type": "object"
+      },
+      "RecoveryLogin": {
+        "properties": {
+          "link_device": {
+            "default": true,
+            "title": "Link Device",
+            "type": "boolean"
+          },
+          "recovery_code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Recovery Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recovery_code"
+        ],
+        "title": "RecoveryLogin",
         "type": "object"
       },
       "ReplyCreate": {
@@ -2059,6 +2332,63 @@
         "title": "ReplyResponse",
         "type": "object"
       },
+      "SessionIssued": {
+        "description": "로그인 결과",
+        "properties": {
+          "linked_device": {
+            "default": false,
+            "description": "이 기기의 익명 ID가 이번에 계정에 이어졌는지",
+            "title": "Linked Device",
+            "type": "boolean"
+          },
+          "token": {
+            "description": "계정 세션 토큰. 익명 토큰 대신 Authorization: Bearer로 보냅니다",
+            "title": "Token",
+            "type": "string"
+          },
+          "token_type": {
+            "default": "bearer",
+            "title": "Token Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "SessionIssued",
+        "type": "object"
+      },
+      "SignupResult": {
+        "properties": {
+          "linked_device": {
+            "default": false,
+            "description": "이 기기의 익명 ID가 이번에 계정에 이어졌는지",
+            "title": "Linked Device",
+            "type": "boolean"
+          },
+          "recovery_code": {
+            "description": "지금 한 번만 보여 주는 복구 코드",
+            "title": "Recovery Code",
+            "type": "string"
+          },
+          "token": {
+            "description": "계정 세션 토큰. 익명 토큰 대신 Authorization: Bearer로 보냅니다",
+            "title": "Token",
+            "type": "string"
+          },
+          "token_type": {
+            "default": "bearer",
+            "title": "Token Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "recovery_code"
+        ],
+        "title": "SignupResult",
+        "type": "object"
+      },
       "StarAfterReply": {
         "description": "이야기가 달린 뒤 부모 별의 상태",
         "properties": {
@@ -2194,7 +2524,7 @@
         "type": "http"
       },
       "HTTPBearer": {
-        "description": "POST /api/v1/auth/anonymous 로 받은 익명 토큰",
+        "description": "POST /api/v1/auth/anonymous 로 받은 익명 토큰, 또는 가입한 사람의 계정 세션 토큰",
         "scheme": "bearer",
         "type": "http"
       }
@@ -2217,6 +2547,716 @@
           }
         },
         "summary": "Root"
+      }
+    },
+    "/api/v1/account": {
+      "delete": {
+        "description": "탈퇴. 되돌릴 수 없습니다. 계정·패스키·로그인 기록을 바로 지우고, 고른 대로 별을 정리합니다.",
+        "operationId": "delete_account_api_v1_account_delete",
+        "parameters": [
+          {
+            "description": "delete: 내 별과 이야기도 지움, keep: 글은 남기고 작성자 기록만 지움",
+            "in": "query",
+            "name": "stars",
+            "required": false,
+            "schema": {
+              "default": "delete",
+              "description": "delete: 내 별과 이야기도 지움, keep: 글은 남기고 작성자 기록만 지움",
+              "enum": [
+                "delete",
+                "keep"
+              ],
+              "title": "Stars",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "로그인이 풀림 (detail.code=SESSION_EXPIRED)"
+          },
+          "403": {
+            "description": "로그인(ACCOUNT_REQUIRED) 또는 본인 확인(REAUTH_REQUIRED)이 필요함"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Account",
+        "tags": [
+          "account"
+        ]
+      },
+      "get": {
+        "operationId": "get_account_api_v1_account_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "로그인이 풀림 (detail.code=SESSION_EXPIRED)"
+          },
+          "403": {
+            "description": "로그인(ACCOUNT_REQUIRED) 또는 본인 확인(REAUTH_REQUIRED)이 필요함"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Account",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/account/code/login": {
+      "post": {
+        "description": "복구 코드로 로그인",
+        "operationId": "code_login_api_v1_account_code_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryLogin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionIssued"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "복구 코드가 맞지 않음"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Code Login",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/account/code/signup": {
+      "post": {
+        "description": "복구 코드만으로 가입 마치기. 방금 받은 코드를 그대로 보냅니다.",
+        "operationId": "code_signup_api_v1_account_code_signup_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryCodeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignupResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "코드가 다르거나 오래됨"
+          },
+          "409": {
+            "description": "이미 가입함"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Code Signup",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/account/code/signup/start": {
+      "post": {
+        "description": "복구 코드만으로 가입 시작 (패스키를 못 쓰는 브라우저). 아직 계정은 만들지 않습니다.\n코드를 저장했다고 답하면 /code/signup으로 마칩니다. 저장 전에 화면이 닫혀도 잃는 것이 없습니다.",
+        "operationId": "code_signup_start_api_v1_account_code_signup_start_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodeIssued"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Code Signup Start",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/account/logout": {
+      "post": {
+        "description": "이 기기에서 로그아웃. 세션 토큰은 바로 무효가 됩니다.",
+        "operationId": "logout_api_v1_account_logout_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "로그인이 풀림 (detail.code=SESSION_EXPIRED)"
+          },
+          "403": {
+            "description": "로그인(ACCOUNT_REQUIRED) 또는 본인 확인(REAUTH_REQUIRED)이 필요함"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Logout",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/account/logout-others": {
+      "post": {
+        "description": "다른 기기를 모두 로그아웃 (기기를 잃어버렸을 때)",
+        "operationId": "logout_others_api_v1_account_logout_others_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoggedOutOthers"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "로그인이 풀림 (detail.code=SESSION_EXPIRED)"
+          },
+          "403": {
+            "description": "로그인(ACCOUNT_REQUIRED) 또는 본인 확인(REAUTH_REQUIRED)이 필요함"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Logout Others",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/account/passkey/login": {
+      "post": {
+        "description": "패스키로 로그인",
+        "operationId": "passkey_login_api_v1_account_passkey_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyLogin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionIssued"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "패스키 확인 실패"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Passkey Login",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/account/passkey/login/options": {
+      "post": {
+        "description": "패스키로 로그인 시작. 어떤 계정인지 묻지 않고, 기기가 가진 패스키를 고르게 합니다.",
+        "operationId": "passkey_login_options_api_v1_account_passkey_login_options_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Passkey Login Options",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/account/passkey/signup": {
+      "post": {
+        "description": "패스키로 가입 마치기. 이 기기의 익명 ID와 별이 계정에 이어집니다.",
+        "operationId": "passkey_signup_api_v1_account_passkey_signup_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyResult"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignupResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "패스키 확인 실패"
+          },
+          "409": {
+            "description": "이미 가입함"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Passkey Signup",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/account/passkey/signup/options": {
+      "post": {
+        "description": "패스키로 가입 시작",
+        "operationId": "passkey_signup_options_api_v1_account_passkey_signup_options_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Passkey Signup Options",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/account/passkeys": {
+      "post": {
+        "operationId": "add_passkey_api_v1_account_passkeys_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyResult"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "로그인이 풀림 (detail.code=SESSION_EXPIRED)"
+          },
+          "403": {
+            "description": "로그인(ACCOUNT_REQUIRED) 또는 본인 확인(REAUTH_REQUIRED)이 필요함"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Add Passkey",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/account/passkeys/options": {
+      "post": {
+        "description": "이 계정에 패스키 하나 더 등록 시작",
+        "operationId": "add_passkey_options_api_v1_account_passkeys_options_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "로그인이 풀림 (detail.code=SESSION_EXPIRED)"
+          },
+          "403": {
+            "description": "로그인(ACCOUNT_REQUIRED) 또는 본인 확인(REAUTH_REQUIRED)이 필요함"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Add Passkey Options",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/account/passkeys/{passkey_id}": {
+      "delete": {
+        "description": "패스키 지우기. 모두 지워도 복구 코드로 들어올 수 있습니다.",
+        "operationId": "delete_passkey_api_v1_account_passkeys__passkey_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "passkey_id",
+            "required": true,
+            "schema": {
+              "title": "Passkey Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "로그인이 풀림 (detail.code=SESSION_EXPIRED)"
+          },
+          "403": {
+            "description": "로그인(ACCOUNT_REQUIRED) 또는 본인 확인(REAUTH_REQUIRED)이 필요함"
+          },
+          "404": {
+            "description": "없음"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Passkey",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/account/reauth/code": {
+      "post": {
+        "description": "복구 코드로 한 번 더 확인",
+        "operationId": "reauth_code_api_v1_account_reauth_code_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryCodeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "로그인이 풀림 (detail.code=SESSION_EXPIRED)"
+          },
+          "403": {
+            "description": "로그인(ACCOUNT_REQUIRED) 또는 본인 확인(REAUTH_REQUIRED)이 필요함"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reauth Code",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/account/reauth/passkey": {
+      "post": {
+        "operationId": "reauth_passkey_api_v1_account_reauth_passkey_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyResult"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "로그인이 풀림 (detail.code=SESSION_EXPIRED)"
+          },
+          "403": {
+            "description": "로그인(ACCOUNT_REQUIRED) 또는 본인 확인(REAUTH_REQUIRED)이 필요함"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reauth Passkey",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/account/reauth/passkey/options": {
+      "post": {
+        "description": "탈퇴 같은 중요한 일 전에 패스키로 한 번 더 확인",
+        "operationId": "reauth_passkey_options_api_v1_account_reauth_passkey_options_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "로그인이 풀림 (detail.code=SESSION_EXPIRED)"
+          },
+          "403": {
+            "description": "로그인(ACCOUNT_REQUIRED) 또는 본인 확인(REAUTH_REQUIRED)이 필요함"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reauth Passkey Options",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/account/recovery-code": {
+      "post": {
+        "description": "복구 코드를 새로 받습니다. 이전 코드는 바로 못 쓰게 됩니다.",
+        "operationId": "renew_recovery_code_api_v1_account_recovery_code_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodeIssued"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "로그인이 풀림 (detail.code=SESSION_EXPIRED)"
+          },
+          "403": {
+            "description": "로그인(ACCOUNT_REQUIRED) 또는 본인 확인(REAUTH_REQUIRED)이 필요함"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Renew Recovery Code",
+        "tags": [
+          "account"
+        ]
       }
     },
     "/api/v1/admin/blocked-words": {
@@ -3467,7 +4507,7 @@
     },
     "/api/v1/health": {
       "get": {
-        "description": "바깥에서 보는 상태 확인 (가동 감시용)\n\nRedis와 저장소(영원히 남는 별, 베타)가 응답하는지 봅니다. 문제가 있으면 503입니다.\n어디가 왜 실패했는지 자세한 내용은 서버 로그에만 남깁니다.",
+        "description": "바깥에서 보는 상태 확인 (가동 감시용)\n\nRedis와 저장소(영원히 남는 별, 베타, 계정)가 응답하는지 봅니다. 문제가 있으면 503입니다.\n어디가 왜 실패했는지 자세한 내용은 서버 로그에만 남깁니다.",
         "operationId": "deep_health_check_api_v1_health_get",
         "responses": {
           "200": {
@@ -3492,6 +4532,36 @@
           }
         },
         "summary": "Deep Health Check"
+      }
+    },
+    "/api/v1/me/stars": {
+      "get": {
+        "description": "내가 띄운 별과 쓴 이야기. 사라진 별은 서버에도 남아 있지 않아 나오지 않습니다.",
+        "operationId": "my_stars_api_v1_me_stars_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyStarsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "로그인이 풀림 (detail.code=SESSION_EXPIRED)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "My Stars",
+        "tags": [
+          "account"
+        ]
       }
     },
     "/api/v1/posts/": {

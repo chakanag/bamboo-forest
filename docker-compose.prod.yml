@@ -70,6 +70,12 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD(12자 이상)를 .env.production에 넣어 주세요}
       STAR_STORE_SQLITE_PATH: /app/data/stars.db
       BETA_STORE_SQLITE_PATH: /app/data/beta.db
+      ACCOUNT_STORE_SQLITE_PATH: /app/data/accounts.db
+      # 패스키는 이 도메인에 묶입니다. 도메인을 바꾸면 이미 만든 패스키는 쓸 수 없고 복구 코드만 됩니다.
+      PASSKEY_RP_ID: ${SALSTAR_DOMAIN}
+      PASSKEY_ORIGINS: https://${SALSTAR_DOMAIN},${PASSKEY_APP_ORIGINS:-}
+      # 선택 가입을 여는 날. .env.production에 없으면 약관 시행일, 비워 두면 바로 엽니다.
+      ACCOUNTS_OPEN_ON: ${ACCOUNTS_OPEN_ON-2027-01-01}
       # Caddy 뒤에 있으므로 Caddy가 넣어 주는 X-Forwarded-For를 믿습니다.
       TRUST_FORWARDED_FOR: "True"
       ALLOWED_ORIGINS: https://${SALSTAR_DOMAIN}

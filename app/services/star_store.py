@@ -26,7 +26,7 @@ import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal, Optional, Protocol
+from typing import Collection, Literal, Optional, Protocol
 
 ReactionKind = Literal["view", "recommend", "report"]
 ReplyReactionKind = Literal["recommend", "report"]
@@ -128,6 +128,18 @@ class StarStore(Protocol):
         """관리자용 목록: 블라인드된 별도 포함, 최근 승격순. query는 본문에 들어 있는 글자."""
         ...
 
+    async def list_by_authors(self, author_ids: Collection[str], limit: int) -> list[dict]:
+        """이 익명 ID들이 띄운 별 (가려진 별 포함, 최근 승격순)"""
+        ...
+
+    async def list_replies_by_authors(self, author_ids: Collection[str], limit: int) -> list[dict]:
+        """이 익명 ID들이 쓴 이야기 (가려진 이야기 포함, 최신순)"""
+        ...
+
+    async def forget_people(self, anon_ids: Collection[str]) -> None:
+        """별·이야기는 남기고, 작성자와 반응 기록에서 이 익명 ID들을 지웁니다. 숫자는 그대로입니다."""
+        ...
+
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -170,6 +182,8 @@ class SqliteStarStore:
         status TEXT NOT NULL DEFAULT 'permanent'
     );
     CREATE INDEX IF NOT EXISTS star_replies_star_idx ON star_replies (star_id, created_at, id);
+    CREATE INDEX IF NOT EXISTS stars_author_idx ON stars (author_id);
+    CREATE INDEX IF NOT EXISTS star_replies_author_idx ON star_replies (author_id);
     CREATE TABLE IF NOT EXISTS star_reply_reactions (
         reply_id TEXT NOT NULL REFERENCES star_replies(id) ON DELETE CASCADE,
         anon_id TEXT NOT NULL,
@@ -485,6 +499,51 @@ class SqliteStarStore:
     async def delete_reply(self, star_id: str, reply_id: str) -> bool:
         return await asyncio.to_thread(self._delete_reply_sync, star_id, reply_id)
 
+    # ---- 내 별, 탈퇴 ----
+
+    def _by_authors_sync(self, sql: str, author_ids: list[str], limit: int) -> list[sqlite3.Row]:
+        marks = ",".join("?" * len(author_ids))
+        with self._lock:
+            return self._conn.execute(
+                sql.format(marks=marks), (*author_ids, limit)
+            ).fetchall()
+
+    async def list_by_authors(self, author_ids: Collection[str], limit: int) -> list[dict]:
+        rows = await asyncio.to_thread(
+            self._by_authors_sync,
+            self._STAR_SELECT
+            + " WHERE author_id IN ({marks}) ORDER BY promoted_at DESC, id DESC LIMIT ?",
+            list(author_ids),
+            limit,
+        )
+        return [self._row_to_star(r) for r in rows]
+
+    async def list_replies_by_authors(
+        self, author_ids: Collection[str], limit: int
+    ) -> list[dict]:
+        rows = await asyncio.to_thread(
+            self._by_authors_sync,
+            "SELECT * FROM star_replies WHERE author_id IN ({marks}) "
+            "ORDER BY created_at DESC, id DESC LIMIT ?",
+            list(author_ids),
+            limit,
+        )
+        return [dict(r) for r in rows]
+
+    def _forget_sync(self, anon_ids: list[str]) -> None:
+        marks = ",".join("?" * len(anon_ids))
+        with self._lock, self._conn:
+            for sql in (
+                "UPDATE stars SET author_id = NULL WHERE author_id IN",
+                "UPDATE star_replies SET author_id = NULL WHERE author_id IN",
+                "DELETE FROM star_reactions WHERE anon_id IN",
+                "DELETE FROM star_reply_reactions WHERE anon_id IN",
+            ):
+                self._conn.execute(f"{sql} ({marks})", anon_ids)
+
+    async def forget_people(self, anon_ids: Collection[str]) -> None:
+        await asyncio.to_thread(self._forget_sync, list(anon_ids))
+
 
 class SupabaseStarStore:
     """
@@ -727,6 +786,46 @@ class SupabaseStarStore:
 
     async def delete_reply(self, star_id: str, reply_id: str) -> bool:
         return await asyncio.to_thread(self._delete_reply_sync, star_id, reply_id)
+
+    # ---- 내 별, 탈퇴 ----
+
+    def _by_authors_sync(
+        self, table: str, order: str, author_ids: list[str], limit: int
+    ) -> list[dict]:
+        res = (
+            self._client.table(table)
+            .select("*")
+            .in_("author_id", author_ids)
+            .order(order, desc=True)
+            .order("id", desc=True)
+            .limit(limit)
+            .execute()
+        )
+        return [dict(r) for r in res.data or []]
+
+    async def list_by_authors(self, author_ids: Collection[str], limit: int) -> list[dict]:
+        rows = await asyncio.to_thread(
+            self._by_authors_sync, "stars", "promoted_at", list(author_ids), limit
+        )
+        return [self._normalize(r) for r in rows]
+
+    async def list_replies_by_authors(
+        self, author_ids: Collection[str], limit: int
+    ) -> list[dict]:
+        return await asyncio.to_thread(
+            self._by_authors_sync, "star_replies", "created_at", list(author_ids), limit
+        )
+
+    def _forget_sync(self, anon_ids: list[str]) -> None:
+        for table in ("stars", "star_replies"):
+            self._client.table(table).update({"author_id": None}).in_(
+                "author_id", anon_ids
+            ).execute()
+        for table in ("star_reactions", "star_reply_reactions"):
+            self._client.table(table).delete().in_("anon_id", anon_ids).execute()
+
+    async def forget_people(self, anon_ids: Collection[str]) -> None:
+        await asyncio.to_thread(self._forget_sync, list(anon_ids))
 
 
 def build_star_store(settings) -> StarStore:

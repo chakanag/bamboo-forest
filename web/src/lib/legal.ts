@@ -11,8 +11,21 @@ export const PRIVACY_OFFICER = {
   email: "salstar.admin@gmail.com",
 };
 
-/** 개인정보처리방침 시행일 (초안에서 정함) */
-export const PRIVACY_EFFECTIVE_DATE = "2026년 12월 24일";
+/**
+ * 개인정보처리방침·이용약관을 바꿀 때 알리는 내용. 두 문서 모두 "시행 7일 전부터 화면에 알린다"고
+ * 약속했으므로, 시행일은 이 내용이 서비스에 올라간 날부터 7일 뒤여야 합니다.
+ * 서버의 ACCOUNTS_OPEN_ON(가입을 여는 날)도 이 날짜와 맞춥니다.
+ */
+export const POLICY_CHANGE = {
+  /** 시행 시각 (한국 시간) */
+  startsAt: "2027-01-01T00:00:00+09:00",
+  date: "2027년 1월 1일",
+  previousDate: "2026년 12월 24일",
+  summary: "다른 기기에서도 내 별을 이어 볼 수 있는 선택 가입이 생겨요.",
+};
+
+/** 개인정보처리방침 시행일 */
+export const PRIVACY_EFFECTIVE_DATE = POLICY_CHANGE.date;
 
 /**
  * 운영자가 정한 값 (2026-12-24 Kim이 제안값으로 정함). null로 두면 그 자리에 노란 [정해 주세요] 표시가 보입니다.
@@ -31,7 +44,7 @@ export const PENDING = {
   /** 관리자 기능을 쓰는 운영자 수 */
   operatorCount: "운영자는 1명입니다." as string | null,
   /** 이용약관 시행일 */
-  termsEffectiveDate: "2026년 12월 24일" as string | null,
+  termsEffectiveDate: POLICY_CHANGE.date as string | null,
 };
 
 export const DEFAULTS = {

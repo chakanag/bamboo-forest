@@ -1,0 +1,73 @@
+# SalStar 앱 빌드·테스트
+# 안드로이드: 공통 로직 테스트 + 디버그 앱 빌드 + 린트. 아이폰: 공통 로직 테스트 + 시뮬레이터용 앱 빌드.
+# 서명·스토어 업로드는 하지 않습니다 (비밀 값·개발자 계정을 쓰지 않음).
+name: Apps
+
+on:
+  push:
+    branches: [main]
+    paths: ["apps/**", ".github/workflows/apps.yml"]
+  pull_request:
+    paths: ["apps/**", ".github/workflows/apps.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apps-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: 안드로이드 테스트·빌드
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: 공통 로직 테스트, 앱 빌드, 린트
+        run: ./gradlew --no-daemon :core:test :app:assembleDebug :app:lintDebug
+      - name: 디버그 APK 올리기 (기기에서 직접 설치해 볼 수 있어요)
+        uses: actions/upload-artifact@v4
+        with:
+          name: salstar-android-debug
+          path: apps/android/app/build/outputs/apk/debug/*.apk
+          retention-days: 14
+      - name: 실패하면 보고서 올리기
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-reports
+          path: |
+            apps/android/core/build/reports
+            apps/android/app/build/reports
+
+  ios:
+    name: 아이폰 테스트·빌드
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/ios
+    steps:
+      - uses: actions/checkout@v4
+      - name: 공통 로직 테스트
+        working-directory: apps/ios/SalStarCore
+        run: swift test
+      - name: Xcode 프로젝트 만들기
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: 시뮬레이터용 앱 빌드 (서명 없이)
+        run: |
+          xcodebuild -project SalStar.xcodeproj -scheme SalStar \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build | tail -50

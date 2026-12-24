@@ -9,10 +9,12 @@ SalStar는 익명이라 사용자 이름이 없습니다. 그래서 차단은 �
 - 목록·랭킹·영원히 남는 별·실시간 스트림에서 차단한 작성자의 별을 뺍니다.
   토큰 없이 부르면(웹의 실시간 스트림 등) 거르지 않습니다.
 - 차단 목록은 마지막 차단부터 1년 동안 보관하고, 한 사람이 담을 수 있는 수에 상한이 있습니다.
+- 로그인하면서 기기를 계정에 이으면 그 기기에서 차단한 사람도 계정으로 옮기고(move),
+  탈퇴하면 내 차단 목록과 남의 목록에 담긴 내 ID를 모두 지웁니다(forget).
 - 앱 스토어(Apple 1.2)가 사용자 생성 콘텐츠 앱에 요구하는 "사용자 차단" 기능입니다.
 """
 
-from typing import Iterable, Optional
+from typing import Collection, Iterable, Optional
 
 import redis.asyncio as redis
 
@@ -60,6 +62,31 @@ async def clear(redis_client: redis.Redis, anon_id: str) -> int:
     pipe.delete(key)
     size, _ = await pipe.execute()
     return int(size)
+
+
+async def move(
+    redis_client: redis.Redis, from_id: str, to_id: str, my_ids: Collection[str]
+) -> None:
+    """
+    기기의 차단 목록을 계정의 목록에 합칩니다. 이어지면서 내 ID가 된 것은 빼서,
+    내 별이 나에게 안 보이는 일이 없게 합니다.
+    """
+    source, target = _key(from_id), _key(to_id)
+    pipe = redis_client.pipeline(transaction=True)
+    pipe.sunionstore(target, target, source)
+    pipe.delete(source)
+    pipe.srem(target, *my_ids)
+    pipe.expire(target, BLOCK_TTL_SECONDS)
+    await pipe.execute()
+
+
+async def forget(redis_client: redis.Redis, anon_ids: Collection[str]) -> None:
+    """탈퇴한 사람의 차단 목록을 지우고, 다른 사람의 목록에서도 그 ID를 뺍니다."""
+    if not anon_ids:
+        return
+    await redis_client.delete(*(_key(anon_id) for anon_id in anon_ids))
+    async for key in redis_client.scan_iter(match=_key("*"), count=500):
+        await redis_client.srem(key, *anon_ids)
 
 
 async def author_of(

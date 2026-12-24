@@ -12,7 +12,7 @@
 import redis.asyncio as redis
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from app.api.deps import get_star_store, require_anon
+from app.api.deps import get_star_store, my_anon_ids, require_anon
 from app.core.config import get_redis, get_settings
 from app.schemas.block import BlockClearResponse, BlockResponse, BlockSummary
 from app.services import block_store
@@ -36,6 +36,7 @@ NOT_FOUND_DETAIL = "게시글을 찾을 수 없습니다."
 async def block_author(
     post_id: str,
     anon_id: str = Depends(require_anon),
+    my_ids: frozenset[str] = Depends(my_anon_ids),
     redis_client: redis.Redis = Depends(get_redis),
     store: StarStore = Depends(get_star_store),
 ):
@@ -45,7 +46,7 @@ async def block_author(
         Rule("react", anon_id, settings.rate_limit_reaction_per_minute, 60),
     )
     author = await block_store.author_of(redis_client, store, post_id)
-    return await _block(redis_client, anon_id, author)
+    return await _block(redis_client, anon_id, my_ids, author)
 
 
 @router.post(
@@ -57,6 +58,7 @@ async def block_reply_author(
     post_id: str,
     reply_id: str,
     anon_id: str = Depends(require_anon),
+    my_ids: frozenset[str] = Depends(my_anon_ids),
     redis_client: redis.Redis = Depends(get_redis),
     store: StarStore = Depends(get_star_store),
 ):
@@ -67,13 +69,15 @@ async def block_reply_author(
     )
     _, replies = await ss.star_author(redis_client, store, post_id)
     author = next((r.get("author_id") for r in replies if r.get("id") == reply_id), None)
-    return await _block(redis_client, anon_id, author)
+    return await _block(redis_client, anon_id, my_ids, author)
 
 
-async def _block(redis_client: redis.Redis, anon_id: str, author) -> BlockResponse:
+async def _block(
+    redis_client: redis.Redis, anon_id: str, my_ids: frozenset[str], author
+) -> BlockResponse:
     if author is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NOT_FOUND_DETAIL)
-    if author == anon_id:
+    if author in my_ids:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=SELF_BLOCK_DETAIL)
 
     blocked = await block_store.blocked_authors(redis_client, anon_id)

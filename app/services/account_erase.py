@@ -9,6 +9,7 @@
 - 별 지우기를 골랐으면 띄운 별(그 별에 달린 이야기 포함)과 쓴 이야기를 모두 지웁니다.
 - 별 남기기를 골랐으면 글은 남기고 작성자 기록만 지웁니다. 누가 썼는지 다시 알 수 없습니다.
 - 둘 다 공감·신고·조회 기록과 행성계 잇기 기록에서 익명 ID를 지웁니다. 숫자는 그대로입니다.
+- 둘 다 내 차단 목록을 지우고, 다른 사람의 차단 목록에 담긴 내 익명 ID도 뺍니다.
 
 탈퇴 순간 저장소로 옮겨지고 있던 별은 놓칠 수 있어서, 할 일(account_erasures)을 남겨 두고
 정리 주기에 한 번 더 지운 뒤 끝냅니다. 서버가 도중에 꺼져도 다시 켜지면 이어서 지웁니다.
@@ -20,7 +21,7 @@ from typing import Collection
 import redis.asyncio as redis
 from loguru import logger
 
-from app.services import events, star_systems
+from app.services import block_store, events, star_systems
 from app.services.account_store import SqliteAccountStore
 from app.services.lifecycle import migrate_promoted, star_to_post
 from app.services.redis_service import (
@@ -197,6 +198,7 @@ async def erase(
                 await _delete_reply(redis_client, store, reply["star_id"], reply["id"])
     await store.forget_people(ids)
     await _forget_links(redis_client, ids)
+    await block_store.forget(redis_client, ids)
     await events.publish(redis_client, events.COSMOS_UPDATED, {})
 
 

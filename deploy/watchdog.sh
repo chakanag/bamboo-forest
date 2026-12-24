@@ -38,7 +38,7 @@ log() { logger -t salstar-watchdog "$1" 2>/dev/null || true; echo "$1"; }
 
 # 1. 바깥에서 보는 상태
 if [[ -n "$domain" ]]; then
-  code=$(curl -s -o /dev/null -w '%{http_code}' -m 10 "https://${domain}/api/v1/health" || echo 000)
+  code=$(curl -s -o /dev/null -w '%{http_code}' -m 10 "https://${domain}/api/v1/health") || code=000
   [[ "$code" == "200" ]] || problems+=("상태 확인 실패 (HTTP $code)")
 else
   problems+=("SALSTAR_DOMAIN을 알 수 없음")
@@ -87,7 +87,7 @@ fi
 
 if (( ${#problems[@]} )); then
   status="problem"
-  summary="SalStar 문제 ${#problems[@]}개: $(IFS='; '; echo "${problems[*]}")"
+  summary="SalStar 문제 ${#problems[@]}개: $(printf '%s; ' "${problems[@]}" | sed 's/; $//')"
 else
   status="ok"
   summary="SalStar 정상 (디스크 ${used:-?}%)"

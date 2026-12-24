@@ -360,7 +360,7 @@ function StarRemoval({ admin }: { admin: Admin }) {
   const searchingById = starRefFromInput(query) !== null;
 
   return (
-    <section className="admin-card admin-stars">
+    <section className="admin-card">
       <h2>별 지우기</h2>
       <p className="muted admin-help">
         개인정보가 담긴 글이나 권리 침해·불법 정보 신고처럼 신고 수를 기다릴 수 없을 때 써요.

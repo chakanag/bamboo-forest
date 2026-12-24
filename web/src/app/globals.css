@@ -448,6 +448,19 @@ button.danger {
   padding: 1.5rem 1rem 4rem;
 }
 
+/* 카드와 카드 사이 간격 */
+.admin > * + * {
+  margin-top: 1rem;
+}
+
+/* 우주 목록용 .list-empty는 화면 가운데에 띄우므로, 관리자 화면에서는 제자리에 둡니다. */
+.admin .list-empty {
+  position: static;
+  width: auto;
+  margin: 0.75rem 0;
+  text-align: left;
+}
+
 .admin-head {
   display: flex;
   flex-wrap: wrap;
@@ -519,6 +532,7 @@ button.danger {
 .admin-edit {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.5rem;
   margin-bottom: 0.75rem;
 }
@@ -527,6 +541,10 @@ button.danger {
 .admin-edit input,
 .admin-toolbar input {
   flex: 1 1 10rem;
+}
+
+.admin-toolbar input[type="checkbox"] {
+  flex: none;
 }
 
 .admin-add-error {
@@ -826,10 +844,6 @@ a.button:focus-visible,
   }
 }
 
-.admin-stars {
-  margin-bottom: 1.5rem;
-}
-
 .admin-star {
   margin-top: 1rem;
   display: grid;
@@ -1006,6 +1020,7 @@ a.button:focus-visible,
 
 .admin-scroll {
   overflow-x: auto;
+  margin-bottom: 1rem;
 }
 
 .admin-stats {

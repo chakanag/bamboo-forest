@@ -23,6 +23,16 @@ import {
 } from "@/lib/cosmos";
 
 import {
+  FADE_MS,
+  FALL_MS,
+  FALL_STAGGER_MS,
+  MAX_FALLING,
+  fallAngle,
+  fallFrame,
+  farewellOf,
+  type Farewell,
+} from "@/lib/farewell";
+import {
   constellationEdges,
   hashString,
   remainingSeconds,
@@ -65,9 +75,17 @@ interface StarNode {
   orbits: Orbit[];
   phase: number;
   born: number; // 나타나기 시작한 시각 (애니메이션용)
-  dying: number | null; // 사라지기 시작한 시각
+  leaving: Leaving | null; // 목록에서 빠져 떠나는 중
   target: Point; // 가야 할 자리 (0~1)
   pos: Point; // 지금 그려진 자리 (0~1), 은하로 모일 때 천천히 움직입니다
+}
+
+interface Leaving {
+  kind: Farewell;
+  start: number; // 떠나기 시작하는 시각. 여럿이 함께 떨어지면 조금씩 늦습니다.
+  fromAlpha: number;
+  angle: number;
+  tail: Sprite | null;
 }
 
 interface GalaxyNode {
@@ -99,11 +117,33 @@ function makeGlowTexture(): Texture {
   return Texture.from(canvas);
 }
 
+/** 별똥별 꼬리: 오른쪽 끝(머리)이 밝고 왼쪽으로 가며 가늘어지고 흐려집니다. */
+function makeTailTexture(): Texture {
+  const w = 256;
+  const h = 32;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d")!;
+  for (let x = 0; x < w; x++) {
+    const k = x / (w - 1);
+    const half = Math.max(0.6, (h / 2) * k ** 0.8);
+    const g = ctx.createLinearGradient(0, h / 2 - half, 0, h / 2 + half);
+    g.addColorStop(0, "rgba(255,255,255,0)");
+    g.addColorStop(0.5, `rgba(255,255,255,${k ** 1.8})`);
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(x, h / 2 - half, 1, half * 2);
+  }
+  return Texture.from(canvas);
+}
+
 export class UniverseScene {
   private app: Application;
   private callbacks: SceneCallbacks;
   private reducedMotion: boolean;
   private glowTexture!: Texture;
+  private tailTexture!: Texture;
   private dust = new Graphics();
   private world = new Container();
   private lines = new Graphics();
@@ -117,6 +157,8 @@ export class UniverseScene {
   private positions = new Map<string, Point>();
   private zoom = 1;
   private camera: Camera | null = null;
+  /** 이 별이 다 떨어지면 우주 전체로 물러납니다. */
+  private zoomOutAfter: string | null = null;
   private onWheel = (e: WheelEvent) => this.handleWheel(e);
   private selectedId: string | null = null;
   private firstSync = true;
@@ -158,6 +200,7 @@ export class UniverseScene {
 
   private setup() {
     this.glowTexture = makeGlowTexture();
+    this.tailTexture = makeTailTexture();
     const stage = this.app.stage;
     stage.addChild(this.dust, this.world);
     this.world.addChild(this.galaxyLayer, this.lines, this.systemLines, this.starLayer, this.selection);
@@ -295,7 +338,7 @@ export class UniverseScene {
       pos: { ...target },
       phase: (hashString(star.id) % 1000) / 159,
       born: this.firstSync ? 0 : performance.now(),
-      dying: null,
+      leaving: null,
     };
     root.on("pointertap", () => {
       if (this.suppressTap) return;
@@ -313,7 +356,8 @@ export class UniverseScene {
   }
 
   /**
-   * 새 별 목록과 우주 지도로 맞춥니다: 새 별은 태어나고, 빠진 별은 흐려지며 사라집니다.
+   * 새 별 목록과 우주 지도로 맞춥니다: 새 별은 태어나고, 빠진 별은 떠납니다.
+   * 수명이 다한 별은 별똥별처럼 떨어지고, 지워지거나 가려진 별은 조용히 흐려집니다.
    * 은하에 들어간 행성계는 은하 자리로 천천히 옮겨 갑니다.
    */
   sync(stars: LiveStar[], cosmos: Cosmos = this.cosmos) {
@@ -327,7 +371,7 @@ export class UniverseScene {
       if (node) {
         const statusChanged = node.star.status !== star.status;
         node.star = star;
-        node.dying = null;
+        this.cancelLeaving(node); // 떨어지던 별도 살아 있다고 오면 제자리로 돌아옵니다.
         node.target = this.targetOf(star);
         if (statusChanged || this.firstSync || this.reducedMotion) {
           node.pos = { ...node.target };
@@ -338,10 +382,7 @@ export class UniverseScene {
         this.nodes.set(star.id, this.createNode(star));
       }
     }
-    const now = performance.now();
-    for (const [id, node] of this.nodes) {
-      if (!seen.has(id) && node.dying === null) node.dying = now;
-    }
+    this.sendOff([...this.nodes.values()].filter((n) => !seen.has(n.star.id) && !n.leaving));
     const nextScale = worldScale(stars.length);
     if (nextScale !== this.scale) {
       // 넓이가 바뀌면 지금 보던 가운데를 유지한 채 다시 배치합니다.
@@ -358,6 +399,90 @@ export class UniverseScene {
     this.drawConstellations();
     this.syncGalaxies(stars);
     this.drawSystemLinks();
+  }
+
+  /** 목록에서 빠진 별들을 떠나보냅니다. */
+  private sendOff(leaving: StarNode[]) {
+    const now = performance.now();
+    const wall = Date.now();
+    let falling = [...this.nodes.values()].filter((n) => n.leaving?.kind === "fall").length;
+    let order = 0;
+    for (const node of leaving) {
+      let kind = farewellOf(node.star, wall, this.reducedMotion);
+      if (kind === "fall" && falling >= MAX_FALLING) kind = "fade";
+      let start = now;
+      let tail: Sprite | null = null;
+      const angle = fallAngle(node.star.id, node.pos.x);
+      if (kind === "fall") {
+        falling += 1;
+        start += order * FALL_STAGGER_MS;
+        order += 1;
+        tail = new Sprite(this.tailTexture);
+        tail.anchor.set(1, 0.5);
+        tail.rotation = angle;
+        tail.tint = node.core.tint;
+        tail.visible = false;
+        node.root.addChildAt(tail, 0);
+        this.starLayer.addChild(node.root); // 다른 별 위로 지나가게 합니다.
+      }
+      node.leaving = { kind, start, fromAlpha: node.root.alpha, angle, tail };
+      node.root.eventMode = "none";
+      node.root.cursor = "default";
+    }
+  }
+
+  private cancelLeaving(node: StarNode) {
+    if (!node.leaving) return;
+    node.leaving.tail?.destroy();
+    node.leaving = null;
+    node.root.eventMode = "static";
+    node.root.cursor = "pointer";
+    node.orbitRing.alpha = 1;
+    for (const planet of node.planets) planet.alpha = 1;
+    this.placeNode(node);
+  }
+
+  /** 행성들을 궤도 위에 놓습니다. spread를 줄이면 별 쪽으로 모입니다. */
+  private placePlanets(node: StarNode, t: number, spread = 1) {
+    const r = starRadius(node.star) * spread;
+    node.orbits.forEach((orbit, i) => {
+      const a = orbit.phase + (this.reducedMotion ? 0 : t * orbit.speed);
+      node.planets[i].position.set(
+        Math.cos(a) * orbit.radius * r,
+        Math.sin(a) * orbit.radius * r * 0.6,
+      );
+    });
+  }
+
+  /** 떠나는 별을 한 장면 그립니다. 다 떠났으면 true를 돌려줍니다. */
+  private drawLeaving(node: StarNode, leaving: Leaving, now: number): boolean {
+    const { root } = node;
+    if (leaving.kind === "fade") {
+      const k = Math.min(1, (now - leaving.start) / FADE_MS);
+      root.alpha = leaving.fromAlpha * (1 - k);
+      if (!this.reducedMotion) root.scale.set(1 + k * 0.6);
+      return k >= 1;
+    }
+    const k = (now - leaving.start) / FALL_MS;
+    if (k >= 1) return true;
+    const frame = fallFrame(k, leaving.fromAlpha);
+    // 확대해서 보고 있어도 화면에서 떨어지는 거리는 같습니다.
+    const reach = (Math.min(this.app.screen.width, this.app.screen.height) * 0.55) / this.zoom;
+    const x = node.pos.x * this.worldW + Math.cos(leaving.angle) * frame.travel * reach;
+    const y = node.pos.y * this.worldH + Math.sin(leaving.angle) * frame.travel * reach;
+    root.position.set(x, y);
+    root.scale.set(frame.size);
+    root.alpha = frame.alpha;
+    // 이야기(행성)는 별에게 모여 함께 떠납니다.
+    node.orbitRing.alpha = frame.orbit;
+    this.placePlanets(node, now / 1000, frame.orbit);
+    for (const planet of node.planets) planet.alpha = frame.orbit;
+    if (leaving.tail) {
+      leaving.tail.visible = frame.tail > 0;
+      leaving.tail.width = Math.max(1, (frame.tail * reach) / frame.size);
+      leaving.tail.height = starRadius(node.star) * 2.4;
+    }
+    return false;
   }
 
   select(id: string | null) {
@@ -427,7 +552,7 @@ export class UniverseScene {
     for (const link of this.cosmos.links) {
       const a = this.nodes.get(link.a);
       const b = this.nodes.get(link.b);
-      if (!a || !b || a.dying !== null || b.dying !== null) continue;
+      if (!a || !b || a.leaving || b.leaving) continue;
       this.systemLines.moveTo(a.root.x, a.root.y).lineTo(b.root.x, b.root.y);
       drawn = true;
     }
@@ -441,6 +566,10 @@ export class UniverseScene {
    * - null: 우주 전체로 물러납니다.
    */
   zoomTo(target: string | null) {
+    // 들여다보던 별이 떨어지는 중이면, 다 떨어진 다음에 물러납니다.
+    const watched = this.selectedId ? this.nodes.get(this.selectedId) : null;
+    this.zoomOutAfter = target === null && watched?.leaving?.kind === "fall" ? watched.star.id : null;
+    if (this.zoomOutAfter) return;
     const sw = this.app.screen.width;
     const sh = this.app.screen.height;
     if (target === null) {
@@ -512,7 +641,7 @@ export class UniverseScene {
 
   private drawConstellations() {
     const points = [...this.nodes.values()]
-      .filter((n) => n.star.status === "permanent" && n.dying === null)
+      .filter((n) => n.star.status === "permanent" && !n.leaving)
       .map((n) => ({ id: n.star.id, x: n.root.x, y: n.root.y }));
     const byId = new Map(points.map((p) => [p.id, p]));
     this.lines.clear();
@@ -540,16 +669,17 @@ export class UniverseScene {
         this.placeNode(node);
         moved = true;
       }
-      if (node.planets.length > 0) {
-        const r = starRadius(node.star);
-        node.orbits.forEach((orbit, i) => {
-          const a = orbit.phase + (this.reducedMotion ? 0 : t * orbit.speed);
-          node.planets[i].position.set(
-            Math.cos(a) * orbit.radius * r,
-            Math.sin(a) * orbit.radius * r * 0.6,
-          );
-        });
+      this.placePlanets(node, t);
+      if (node.leaving) {
+        if (this.drawLeaving(node, node.leaving, now)) {
+          node.root.destroy({ children: true });
+          this.nodes.delete(id);
+          if (this.selectedId === id) this.selectedId = null;
+          if (this.zoomOutAfter === id) this.zoomTo(null);
+        }
+        continue;
       }
+
       let alpha = starAlpha(node.star, wall);
       let scale = 1;
 
@@ -558,21 +688,6 @@ export class UniverseScene {
         scale = 0.2 + 0.8 * (1 - (1 - k) ** 3);
         alpha *= k;
         if (k >= 1) node.born = 0;
-      }
-
-      const expired = node.star.status !== "permanent" && remainingSeconds(node.star, wall) <= 0;
-      if (expired && node.dying === null) node.dying = now;
-      if (node.dying !== null) {
-        const k = Math.min(1, (now - node.dying) / 900);
-        alpha *= 1 - k;
-        scale *= 1 + k * 0.6;
-        if (k >= 1) {
-          node.root.destroy({ children: true });
-          this.nodes.delete(id);
-          if (this.selectedId === id) this.selectedId = null;
-          this.drawConstellations();
-          continue;
-        }
       }
 
       if (!this.reducedMotion) {
@@ -595,7 +710,7 @@ export class UniverseScene {
 
     this.selection.clear();
     const sel = this.selectedId ? this.nodes.get(this.selectedId) : null;
-    if (sel) {
+    if (sel && !sel.leaving) {
       const r = Math.max(10, starRadius(sel.star) * 3);
       const pulse = this.reducedMotion ? 0 : Math.sin(t * 3) * 2;
       this.selection
@@ -610,6 +725,7 @@ export class UniverseScene {
     this.app.canvas.removeEventListener("wheel", this.onWheel);
     this.app.destroy({ removeView: true }, { children: true, texture: false });
     this.glowTexture.destroy(true);
+    this.tailTexture.destroy(true);
   }
 }
 

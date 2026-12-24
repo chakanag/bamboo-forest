@@ -138,12 +138,19 @@ export default function StarPanel({
     onPatch?.(starId, changes);
   }
 
+  // 다른 사람의 공감·이야기로 수명이 늘었으면(목록의 값이 더 새로우면) 그 값을 따라갑니다.
+  if (star && initial && initial.fetchedAt > star.fetchedAt) {
+    setStar({ ...initial, content: star.content });
+  }
+
   const left = star ? remainingSeconds(star, now) : 0;
   // 다른 사람이 이야기를 이어 써서 목록(실시간 이벤트)의 이야기 수가 바뀌면 그 값을 씁니다.
   const shown: LiveStar | null =
     star && initial?.planets !== undefined ? { ...star, planets: initial.planets } : star;
   const permanent = star?.status === "permanent";
   const blinded = star?.status === "blinded";
+  // 0초가 됐고 우주에서도 떨어진 별
+  const gone = !!star && !initial && !permanent && !blinded && left <= 0;
 
   return (
     <aside className="panel" aria-label="별 자세히 보기">
@@ -157,7 +164,7 @@ export default function StarPanel({
       {star && (
         <>
           <p className="panel-kind">
-            {permanent ? "영원히 남는 별" : blinded ? "가려진 별" : "떠 있는 별"}
+            {permanent ? "영원히 남는 별" : blinded ? "가려진 별" : gone ? "떨어진 별" : "떠 있는 별"}
             {shown && isSystem(shown, minPlanets) && <span className="kind-badge">행성계</span>}
             {galaxyName && <span className="kind-badge galaxy">{galaxyName}</span>}
           </p>
@@ -175,7 +182,9 @@ export default function StarPanel({
           <dl className="stats">
             <div>
               <dt>남은 시간</dt>
-              <dd>{permanent ? "영원히 남아요" : formatRemaining(left)}</dd>
+              <dd>
+                {permanent ? "영원히 남아요" : left < 10 && !gone ? "곧 사라져요" : formatRemaining(left)}
+              </dd>
             </div>
             <div>
               <dt>공감</dt>
@@ -193,23 +202,32 @@ export default function StarPanel({
             </div>
           )}
 
-          <div className="actions">
-            <button
-              className="primary"
-              onClick={recommend}
-              disabled={busy !== null || blinded || (!permanent && left <= 0)}
-            >
-              {busy === "recommend" ? "공감하는 중…" : "공감하기"}
-            </button>
-            <button onClick={share} disabled={busy !== null}>
-              링크 공유
-            </button>
-            <button className="quiet" onClick={report} disabled={busy !== null || blinded}>
-              {busy === "report" ? "신고하는 중…" : "신고"}
-            </button>
-          </div>
+          {gone && (
+            <p className="notice" role="status">
+              별똥별이 되어 떨어졌어요.
+              {(shown?.planets ?? 0) > 0 && " 이어진 이야기도 함께 사라졌어요."}
+            </p>
+          )}
 
-          {notice && (
+          {!gone && (
+            <div className="actions">
+              <button
+                className="primary"
+                onClick={recommend}
+                disabled={busy !== null || blinded || (!permanent && left <= 0)}
+              >
+                {busy === "recommend" ? "공감하는 중…" : "공감하기"}
+              </button>
+              <button onClick={share} disabled={busy !== null}>
+                링크 공유
+              </button>
+              <button className="quiet" onClick={report} disabled={busy !== null || blinded}>
+                {busy === "report" ? "신고하는 중…" : "신고"}
+              </button>
+            </div>
+          )}
+
+          {notice && !gone && (
             <p className="notice" role="status">
               {notice}
             </p>

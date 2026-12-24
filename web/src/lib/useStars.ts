@@ -5,11 +5,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, getApi } from "./api";
 import { EMPTY_COSMOS } from "./cosmos";
 import { STAR_EVENT_TYPES, applyStarEvent, parseStarEvent } from "./events";
+import { CONFIRM_GAP_MS, nextDueIn, settleStars, stillAlive } from "./farewell";
 import { toLiveStars } from "./stars";
 import type { Cosmos, LiveStar, Star } from "./types";
 
 /** 실시간 연결이 없을 때 목록을 새로 고치는 간격 */
 const REFRESH_MS = 20_000;
+/** setTimeout이 다룰 수 있는 범위 안에서 다시 재는 간격 */
+const MAX_TIMER_MS = 60 * 60 * 1000;
 /** 실시간 연결이 있을 때도 놓친 변화를 맞추려고 가끔 새로 고칩니다. */
 const LIVE_REFRESH_MS = 120_000;
 
@@ -24,6 +27,7 @@ export function useStars() {
   const [live, setLive] = useState(false);
   const [cosmos, setCosmos] = useState<Cosmos>(EMPTY_COSMOS);
   const local = useRef(new Map<string, LiveStar>());
+  const lastConfirm = useRef(0);
 
   /** 행성계 사이의 선과 은하. 못 읽어도(이전 서버 등) 별 화면은 그대로 씁니다. */
   const refreshCosmos = useCallback(async () => {
@@ -42,7 +46,8 @@ export function useStars() {
       // 방금 띄운 별이 목록에 아직 없으면 잠깐 유지합니다.
       const ids = new Set(fresh.map((s) => s.id));
       for (const [id, s] of local.current) {
-        if (ids.has(id) || Date.now() - s.fetchedAt > REFRESH_MS * 2) local.current.delete(id);
+        const stale = Date.now() - s.fetchedAt > REFRESH_MS * 2;
+        if (ids.has(id) || stale || !stillAlive(s)) local.current.delete(id);
         else fresh.push(s);
       }
       setStars(fresh);
@@ -73,6 +78,34 @@ export function useStars() {
     const timer = setInterval(refresh, live ? LIVE_REFRESH_MS : REFRESH_MS);
     return () => clearInterval(timer);
   }, [refresh, live]);
+
+  // 남은 시간이 0초가 된 별을 떠나보냅니다. 수명이 늘었을 수 있으면 서버에 먼저 확인합니다.
+  useEffect(() => {
+    const due = nextDueIn(stars);
+    if (due === null) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const settle = () => {
+      const settled = settleStars(stars, live);
+      if (settled.stars !== stars) {
+        const left = new Set(settled.stars.map((s) => s.id));
+        const gone = new Set(stars.filter((s) => !left.has(s.id)).map((s) => s.id));
+        for (const id of gone) local.current.delete(id);
+        // 그사이 수명이 늘어난 별은 빼지 않습니다.
+        setStars((prev) => prev.filter((s) => !gone.has(s.id) || stillAlive(s)));
+      }
+      if (settled.confirm) {
+        const wait = lastConfirm.current + CONFIRM_GAP_MS - Date.now();
+        if (wait > 0) {
+          timer = setTimeout(settle, wait);
+        } else {
+          lastConfirm.current = Date.now();
+          void refresh();
+        }
+      }
+    };
+    timer = setTimeout(settle, Math.min(MAX_TIMER_MS, due));
+    return () => clearTimeout(timer);
+  }, [stars, live, refresh]);
 
   // 실시간 구독 (브라우저가 끊긴 연결을 알아서 다시 잇습니다)
   useEffect(() => {

@@ -2,22 +2,37 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import type { LiveStar } from "@/lib/types";
+import { EMPTY_COSMOS } from "@/lib/cosmos";
+import type { Cosmos, LiveStar } from "@/lib/types";
 import type { UniverseScene } from "./scene";
 
 interface Props {
   stars: LiveStar[];
+  cosmos?: Cosmos;
   selectedId: string | null;
   focusId?: string | null;
+  /** 카메라가 다가갈 곳: 별 ID, "galaxy:" + 은하 ID, null이면 우주 전체 */
+  zoomTarget?: string | null;
   onSelect(id: string): void;
+  onSelectGalaxy?(id: string): void;
 }
 
 /** PixiJS 캔버스를 띄우는 자리. PixiJS는 브라우저에서만 불러옵니다. */
-export default function Universe({ stars, selectedId, focusId, onSelect }: Props) {
+export default function Universe({
+  stars,
+  cosmos = EMPTY_COSMOS,
+  selectedId,
+  focusId,
+  zoomTarget = null,
+  onSelect,
+  onSelectGalaxy,
+}: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<UniverseScene | null>(null);
   const starsRef = useRef(stars);
+  const cosmosRef = useRef(cosmos);
   const onSelectRef = useRef(onSelect);
+  const onSelectGalaxyRef = useRef(onSelectGalaxy);
   const focusedRef = useRef<string | null>(null);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -25,7 +40,9 @@ export default function Universe({ stars, selectedId, focusId, onSelect }: Props
 
   useEffect(() => {
     starsRef.current = stars;
+    cosmosRef.current = cosmos;
     onSelectRef.current = onSelect;
+    onSelectGalaxyRef.current = onSelectGalaxy;
   });
 
   useEffect(() => {
@@ -39,6 +56,7 @@ export default function Universe({ stars, selectedId, focusId, onSelect }: Props
         const { UniverseScene } = await import("./scene");
         const created = await UniverseScene.create(host, {
           onSelect: (id) => onSelectRef.current(id),
+          onSelectGalaxy: (id) => onSelectGalaxyRef.current?.(id),
           onHover: (id, screen) => setHover(id && screen ? { id, ...screen } : null),
         });
         if (cancelled) {
@@ -47,7 +65,7 @@ export default function Universe({ stars, selectedId, focusId, onSelect }: Props
         }
         scene = created;
         sceneRef.current = created;
-        created.sync(starsRef.current);
+        created.sync(starsRef.current, cosmosRef.current);
         setReady(true);
       } catch (e) {
         console.error("별 우주를 그리지 못했어요", e);
@@ -63,8 +81,13 @@ export default function Universe({ stars, selectedId, focusId, onSelect }: Props
   }, []);
 
   useEffect(() => {
-    sceneRef.current?.sync(stars);
-  }, [stars, ready]);
+    sceneRef.current?.sync(stars, cosmos);
+  }, [stars, cosmos, ready]);
+
+  useEffect(() => {
+    if (!ready) return;
+    sceneRef.current?.zoomTo(zoomTarget);
+  }, [zoomTarget, ready]);
 
   useEffect(() => {
     sceneRef.current?.select(selectedId);

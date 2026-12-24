@@ -11,7 +11,7 @@ from typing import Iterable, Optional
 from loguru import logger
 
 from app.schemas.post import PostStatus
-from app.services import metrics
+from app.services import metrics, star_systems
 from app.services.redis_service import PROMOTE_KEY, RedisService
 from app.services.star_store import StarStore
 
@@ -32,6 +32,12 @@ async def migrate_promoted(
                 await redis_service.redis.zrem(PROMOTE_KEY, post_id)
                 continue
             await store.save_star(star, reactions)
+            # 이야기(행성)도 별과 함께 영원히 남습니다.
+            replies, reply_reactions = await star_systems.load_replies_for_promotion(
+                redis_service.redis, post_id
+            )
+            if replies:
+                await store.save_replies(post_id, replies, reply_reactions)
             await redis_service.drop_promoted(post_id)
             await metrics.record(redis_service.redis, "permanent")
             moved += 1
@@ -59,4 +65,5 @@ def star_to_post(star: dict) -> dict:
         "score": int(star.get("score", 0)),
         "brightness": 1.0,
         "status": status,
+        "planets": int(star.get("planets") or 0),
     }

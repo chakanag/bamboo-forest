@@ -33,6 +33,7 @@ export default function StarList({ stars, onSelect }: Props) {
                 ? "영원히 남는 별"
                 : `${formatRemaining(remainingSeconds(s, now))} 남음`}{" "}
               · 공감 {s.recommendations}
+              {(s.planets ?? 0) > 0 ? ` · 이야기 ${s.planets}` : ""}
             </span>
           </button>
         </li>

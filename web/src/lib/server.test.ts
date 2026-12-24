@@ -22,6 +22,7 @@ const star = {
   score: 0,
   brightness: 0,
   status: "active",
+  planets: 0,
 };
 
 afterEach(() => {

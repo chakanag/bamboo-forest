@@ -20,7 +20,14 @@ import {
 import type {
   AnonToken,
   BetaInfo,
+  Cosmos,
+  CreatedReply,
   CreatedStar,
+  LinkList,
+  LinkResult,
+  LinkSuggestion,
+  ReplyList,
+  ReplyReactResult,
   FeedbackKind,
   RejectReason,
   RecommendResult,
@@ -301,6 +308,54 @@ export function createApiClient({
       request<RecommendResult>(`/api/v1/posts/${id(postId)}/recommend`, { method: "POST" }, "required"),
     report: (postId: string) =>
       request<ReportResult>(`/api/v1/posts/${id(postId)}/report`, { method: "POST" }, "required"),
+    /** 별에 이어 쓴 이야기(행성) 목록 */
+    listReplies: (postId: string) => request<ReplyList>(`/api/v1/posts/${id(postId)}/replies`),
+    /** 이야기 쓰기. 모더레이션에 걸리면 ApiError(reason 있음). */
+    createReply: (postId: string, content: string) =>
+      request<CreatedReply>(
+        `/api/v1/posts/${id(postId)}/replies`,
+        { method: "POST", body: JSON.stringify({ content }) },
+        "required",
+      ),
+    recommendReply: (postId: string, replyId: string) =>
+      request<ReplyReactResult>(
+        `/api/v1/posts/${id(postId)}/replies/${id(replyId)}/recommend`,
+        { method: "POST" },
+        "required",
+      ),
+    reportReply: (postId: string, replyId: string) =>
+      request<ReplyReactResult>(
+        `/api/v1/posts/${id(postId)}/replies/${id(replyId)}/report`,
+        { method: "POST" },
+        "required",
+      ),
+    /** 행성계의 선. 토큰이 있고 별지기면 주고받은 요청도 옵니다. */
+    listLinks: (postId: string) =>
+      request<LinkList>(`/api/v1/posts/${id(postId)}/links`, {}, "optional"),
+    /** 이어 볼 만한 행성계 (비슷한 이야기 순) */
+    linkSuggestions: (postId: string) =>
+      request<{ star_id: string; suggestions: LinkSuggestion[] }>(
+        `/api/v1/posts/${id(postId)}/links/suggestions`,
+      ),
+    /** 다른 행성계에 잇기 요청 (별지기만) */
+    requestLink: (postId: string, targetId: string) =>
+      request<LinkResult>(
+        `/api/v1/posts/${id(postId)}/links`,
+        { method: "POST", body: JSON.stringify({ target_id: targetId }) },
+        "required",
+      ),
+    /** 받은 잇기 요청 받아들이기 (별지기만) */
+    acceptLink: (postId: string, otherId: string) =>
+      request<LinkResult>(
+        `/api/v1/posts/${id(postId)}/links/${id(otherId)}/accept`,
+        { method: "POST" },
+        "required",
+      ),
+    /** 요청 거절·취소, 선 끊기 (별지기만) */
+    removeLink: (postId: string, otherId: string) =>
+      request<null>(`/api/v1/posts/${id(postId)}/links/${id(otherId)}`, { method: "DELETE" }, "required"),
+    /** 우주 지도: 행성계 사이의 선과 은하 */
+    cosmos: () => request<Cosmos>("/api/v1/cosmos"),
     /** 베타 설정 (초대 코드가 필요한지) */
     beta: () => request<BetaInfo>("/api/v1/auth/beta"),
     /** 의견 보내기 (버그 신고·제안). 익명 토큰이 필요합니다. */

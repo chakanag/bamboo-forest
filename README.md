@@ -30,6 +30,14 @@
 4. **소멸:** 시간이 0이 되면 사라집니다.
 5. 모든 수치는 `.env`의 `STAR_*` 설정으로 바꿀 수 있습니다.
 
+### 🪐 이야기·행성계·은하 (Star systems)
+* **이야기(행성):** 별 하나에 200자 이야기를 이어 씁니다. 별과 같은 개인정보·금칙어 검사, 작성 횟수 제한을 거칩니다.
+* **수명:** 이야기는 따로 수명이 없고 부모 별과 함께 살고 함께 사라집니다. 별이 영원히 남게 되면 이야기도 함께 영구 저장소로 옮겨집니다. 이야기를 쓰면 부모 별에 `STAR_REPLY_POINTS`(기본 3점), 이야기에 공감하면 `STAR_REPLY_LIKE_POINTS`(기본 1점)가 오릅니다. 둘 다 한 사람이 별 하나에 한 번씩만 셉니다.
+* **행성계:** 이야기가 `SYSTEM_MIN_PLANETS`(기본 3)개 이상 모인 별입니다. 우주 화면에서 별 둘레를 행성이 돌고 궤도가 보입니다.
+* **잇기(서로 허락):** 행성계의 별지기(별을 띄운 사람 + 공감을 가장 많이 받은 이야기 `SYSTEM_KEEPER_REPLIES`개의 작성자)가 다른 행성계에 잇기를 요청하고, 그쪽 별지기가 받아들이면 선이 생깁니다. 어느 쪽이든 요청을 거절·취소하거나 선을 끊을 수 있습니다. 잇기 화면은 별과 이야기 글이 많이 겹치는 행성계를 먼저 추천합니다(서버 안 계산, 비용 없음).
+* **은하:** 선으로 이어진 행성계가 `GALAXY_MIN_SYSTEMS`(기본 3)개 이상이면 은하가 되어 한데 모이고 성운 빛이 둘러쌉니다. 화면은 우주 → 은하 → 행성계로 확대해 들어가고 위쪽 경로로 돌아옵니다.
+* **관리:** 운영자는 `/api/v1/admin/stars/{id}/replies`로 가려진 이야기까지 확인하고 하나씩 지울 수 있습니다.
+
 ### 🛡️ 관리 및 제재 (Moderation)
 * **익명 토큰:** 가입 없이 기기마다 익명 토큰을 받습니다. 작성·공감·신고에 필요하고, 조회·공감·신고는 익명 ID당 한 번만 셉니다.
 * **신고:** 서로 다른 사람의 신고가 **50회**에 닿으면 **비노출(Blind)** 처리.
@@ -50,13 +58,23 @@
 | POST | `/api/v1/posts/{id}/recommend` | 필요 | 공감 (1인 1회) |
 | POST | `/api/v1/posts/{id}/report` | 필요 | 신고 (1인 1회) |
 | GET | `/api/v1/posts/ranking/{views\|recs}` | - | 살아 있는 별 랭킹 |
-| GET | `/api/v1/stream` | - | 실시간 이벤트(SSE): `star.born`, `star.updated`, `star.permanent`, `star.blinded`, `star.faded`, `resync` |
+| GET·POST | `/api/v1/posts/{id}/replies` | POST 필요 | 이야기(행성) 목록·쓰기 |
+| POST | `/api/v1/posts/{id}/replies/{reply_id}/recommend`, `/report` | 필요 | 이야기 공감·신고 (1인 1회) |
+| GET | `/api/v1/posts/{id}/links` | 선택 | 행성계의 선. 별지기면 주고받은 요청도 |
+| GET | `/api/v1/posts/{id}/links/suggestions` | - | 이어 볼 만한 행성계 추천 |
+| POST | `/api/v1/posts/{id}/links` | 필요(별지기) | 다른 행성계에 잇기 요청 (`target_id`) |
+| POST | `/api/v1/posts/{id}/links/{other}/accept` | 필요(별지기) | 받은 요청 받아들이기 |
+| DELETE | `/api/v1/posts/{id}/links/{other}` | 필요(별지기) | 요청 거절·취소, 선 끊기 |
+| GET | `/api/v1/cosmos` | - | 이어진 선과 은하 |
+| GET | `/api/v1/stream` | - | 실시간 이벤트(SSE): `star.born`, `star.updated`, `star.permanent`, `star.blinded`, `star.faded`, `reply.born`, `reply.blinded`, `cosmos.updated`, `resync` |
 | POST | `/api/v1/admin/session` | - | 관리자 로그인 (`password`, `name`). 관리자 세션 토큰 발급 |
 | GET·POST | `/api/v1/admin/blocked-words` | 관리자 | 금칙어 목록(`q`, `active`)·추가 |
 | PATCH·DELETE | `/api/v1/admin/blocked-words/{id}` | 관리자 | 금칙어 수정·켜기/끄기·삭제 |
 | GET | `/api/v1/admin/blocked-words/history` | 관리자 | 금칙어 변경 이력 |
 
-응답에는 서버가 계산한 `ttl_seconds`, `expires_at`, `score`, `brightness`(0~1)가 들어 있어 클라이언트는 보여주기만 하면 됩니다.
+응답에는 서버가 계산한 `ttl_seconds`, `expires_at`, `score`, `brightness`(0~1), `planets`(이야기 수)가 들어 있어 클라이언트는 보여주기만 하면 됩니다.
+
+**iOS·Android 앱:** 별 응답의 `planets` 필드는 새로 더해진 선택 값이라 지금 앱은 그대로 동작합니다. 앱에 이야기·행성계를 넣을 때는 위 `replies`·`links`·`cosmos` 엔드포인트와 `cosmos.updated` 이벤트를 쓰면 되고, 계약은 `contracts/openapi.json`에 있습니다.
 
 ### 📜 API 계약
 웹·iOS·Android가 함께 쓰는 계약은 `contracts/openapi.json`입니다. API를 바꾸면 `tests/test_openapi_contract.py`가 실패하고, 호환이 깨지는 변경(엔드포인트·필드 삭제, 타입 변경, 새 필수 값)을 알려줍니다. 의도한 변경이면 계약을 갱신해 함께 커밋합니다.
@@ -67,7 +85,7 @@ python scripts/openapi_contract.py --write  # 계약 갱신
 
 ### 💾 영구 저장소
 * 기본은 로컬 SQLite 파일(`data/stars.db`)이라 외부 서비스 없이 돌아갑니다.
-* Supabase를 쓰려면 `supabase/migrations/0001_permanent_stars.sql`을 실행하고 `.env`에 `STAR_STORE_BACKEND=supabase`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`를 넣습니다.
+* Supabase를 쓰려면 `supabase/migrations/`의 SQL(0001 별, 0002 금칙어, 0003 이야기)을 차례로 실행하고 `.env`에 `STAR_STORE_BACKEND=supabase`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`를 넣습니다.
 
 ---
 

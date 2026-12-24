@@ -18,12 +18,13 @@ from app.api.endpoints.admin_beta import router as admin_beta_router
 from app.api.endpoints.auth import router as auth_router
 from app.api.endpoints.feedback import router as feedback_router
 from app.api.endpoints.posts import router as posts_router
+from app.api.endpoints.systems import router as systems_router
 from app.core.config import get_settings, close_connections, logger
 from app.core.error_metrics import ErrorMetricsMiddleware, count_error, resolve_redis
 from app.core.security_headers import SecurityHeadersMiddleware
 from app.api.endpoints.stream import router as stream_router
 from app.schemas.beta import HealthStatus
-from app.services import events, metrics
+from app.services import events, metrics, star_systems
 from app.services.lifecycle import migrate_promoted
 from app.services.redis_service import RedisService
 from app.core.config import get_redis
@@ -61,8 +62,13 @@ async def lifespan(app: FastAPI):
         while True:
             try:
                 faded = await redis_service.cleanup_expired_indexes()
+                links_changed = False
                 for post_id in faded:
                     await events.publish(redis_client, events.STAR_FADED, {"id": post_id})
+                    # 사라진 별에 걸린 행성계 사이의 선도 함께 지웁니다.
+                    links_changed |= await star_systems.remove_links_of(redis_client, post_id)
+                if links_changed:
+                    await events.publish(redis_client, events.COSMOS_UPDATED, {})
                 if faded:
                     await metrics.record(redis_client, "faded", amount=len(faded))
             except Exception as e:
@@ -146,6 +152,7 @@ async def global_exception_handler(request, exc):
 # 라우터 등록
 app.include_router(auth_router)
 app.include_router(posts_router)
+app.include_router(systems_router)
 app.include_router(stream_router)
 app.include_router(admin_router)
 app.include_router(admin_beta_router)

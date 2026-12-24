@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError, getApi } from "./api";
+import { EMPTY_COSMOS } from "./cosmos";
 import { STAR_EVENT_TYPES, applyStarEvent, parseStarEvent } from "./events";
 import { toLiveStars } from "./stars";
-import type { LiveStar, Star } from "./types";
+import type { Cosmos, LiveStar, Star } from "./types";
 
 /** 실시간 연결이 없을 때 목록을 새로 고치는 간격 */
 const REFRESH_MS = 20_000;
@@ -21,7 +22,17 @@ export function useStars() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [live, setLive] = useState(false);
+  const [cosmos, setCosmos] = useState<Cosmos>(EMPTY_COSMOS);
   const local = useRef(new Map<string, LiveStar>());
+
+  /** 행성계 사이의 선과 은하. 못 읽어도(이전 서버 등) 별 화면은 그대로 씁니다. */
+  const refreshCosmos = useCallback(async () => {
+    try {
+      setCosmos(await getApi().cosmos());
+    } catch {
+      // 다음 새로 고침에 다시 시도합니다.
+    }
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
@@ -36,12 +47,13 @@ export function useStars() {
       }
       setStars(fresh);
       setError(null);
+      void refreshCosmos();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "별을 불러오지 못했어요.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [refreshCosmos]);
 
   // 처음 한 번 바로 불러오고, 화면으로 돌아올 때마다 새로 고칩니다.
   useEffect(() => {
@@ -86,6 +98,8 @@ export function useStars() {
       connectedBefore = true;
     };
     const onResync = () => refresh();
+    const onCosmos = () => void refreshCosmos();
+    source.addEventListener("cosmos.updated", onCosmos);
     const onError = () => setLive(false);
     source.addEventListener("ready", onReady);
     source.addEventListener("resync", onResync);
@@ -95,10 +109,11 @@ export function useStars() {
       for (const [type, handler] of handlers) source.removeEventListener(type, handler);
       source.removeEventListener("ready", onReady);
       source.removeEventListener("resync", onResync);
+      source.removeEventListener("cosmos.updated", onCosmos);
       source.removeEventListener("error", onError);
       source.close();
     };
-  }, [refresh]);
+  }, [refresh, refreshCosmos]);
 
   /** 방금 만들었거나 새로 받은 별 하나를 목록에 반영합니다. */
   const upsert = useCallback((star: Star) => {
@@ -107,5 +122,20 @@ export function useStars() {
     setStars((prev) => [...prev.filter((s) => s.id !== star.id), liveStar]);
   }, []);
 
-  return { stars, error, loading, live, refresh, upsert };
+  /** 별 하나의 바뀐 값만 덮습니다 (이야기가 달려 이야기 수·수명이 바뀌었을 때 등). */
+  const patch = useCallback((id: string, changes: Partial<Star>) => {
+    setStars((prev) =>
+      prev.map((s) =>
+        s.id === id
+          ? {
+              ...s,
+              ...changes,
+              fetchedAt: changes.ttl_seconds !== undefined ? Date.now() : s.fetchedAt,
+            }
+          : s,
+      ),
+    );
+  }, []);
+
+  return { stars, cosmos, error, loading, live, refresh, refreshCosmos, upsert, patch };
 }

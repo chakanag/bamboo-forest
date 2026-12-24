@@ -33,6 +33,11 @@ settings = get_settings()
 # Redis 키 구조
 # post:{id}        - HASH: 별 데이터 (TTL 포함)
 # post:{id}:acts   - HASH: 1인 1회 반응 기록 (v:/r:/x: + 익명 ID), 별과 같은 TTL
+#                    이야기 관련: p:(이야기 점수) q:(이야기 공감 점수) + 익명 ID,
+#                    rr:/rx: + 이야기 ID + : + 익명 ID (이야기 공감·신고)
+# post:{id}:replies - HASH: 이 별에 이어 쓴 이야기(행성), 별과 같은 TTL
+#                    {이야기 ID}: 내용 JSON, {이야기 ID}:r 공감수, {이야기 ID}:x 신고수,
+#                    {이야기 ID}:s 상태 (app/services/star_systems.py)
 # posts:active     - ZSET: 활성 별 인덱스 (score=created_at)
 # posts:expiring   - ZSET: 만료 예정 별 (score=expire_at)
 # posts:promote    - ZSET: 영구 저장소로 옮길 별 (score=승격 시각)
@@ -61,6 +66,10 @@ def _post_key(post_id: str) -> str:
 
 def _acts_key(post_id: str) -> str:
     return f"post:{post_id}:acts"
+
+
+def _replies_key(post_id: str) -> str:
+    return f"post:{post_id}:replies"
 
 
 def _now_ts() -> float:
@@ -197,6 +206,7 @@ class RedisService:
             "score": score,
             "brightness": brightness(score, status),
             "status": status,
+            "planets": int(post_data.get("planets", 0)),
         }
 
     async def get_post(self, post_id: str) -> Optional[dict]:
@@ -225,7 +235,7 @@ class RedisService:
         return posts
 
     # Lua 스크립트: 1인 1회 조회·공감 + 점수·수명 + 영구 승격
-    # KEYS: 1 별, 2 반응 기록, 3 랭킹, 4 만료 인덱스, 5 승격 대기열
+    # KEYS: 1 별, 2 반응 기록, 3 랭킹, 4 만료 인덱스, 5 승격 대기열, 6 이야기
     # ARGV: 1 반응 필드(v:/r: + 익명 ID), 2 카운터 필드, 3 점수, 4 점당 초,
     #       5 최대 남은 수명, 6 영구 기준 점수, 7 현재 시각, 8 별 ID
     # 반환: {code, count, ttl, score, promoted}
@@ -260,6 +270,7 @@ class RedisService:
         redis.call('HSET', key, 'status', 'permanent')
         redis.call('PERSIST', key)
         redis.call('PERSIST', KEYS[2])
+        redis.call('PERSIST', KEYS[6])
         redis.call('ZREM', KEYS[4], ARGV[8])
         redis.call('ZADD', KEYS[5], now, ARGV[8])
         return {1, count, -1, score, 1}
@@ -272,8 +283,9 @@ class RedisService:
         -- 만료 인덱스도 같이 미뤄야 정리 작업이 연장된 별을 지우지 않음
         redis.call('ZADD', KEYS[4], now + ttl, ARGV[8])
     end
-    -- 반응 기록은 별과 함께 사라집니다.
+    -- 반응 기록과 이야기는 별과 함께 사라집니다.
     redis.call('EXPIRE', KEYS[2], ttl)
+    redis.call('EXPIRE', KEYS[6], ttl)
     return {1, count, ttl, score, 0}
     """
 
@@ -290,12 +302,13 @@ class RedisService:
             )
         code, count, ttl, score, promoted = await self.redis.eval(
             self.ENGAGE_SCRIPT,
-            5,
+            6,
             _post_key(post_id),
             _acts_key(post_id),
             rank_key,
             EXPIRING_KEY,
             PROMOTE_KEY,
+            _replies_key(post_id),
             ACT_PREFIX[kind] + anon_id,
             counter,
             points,
@@ -448,7 +461,7 @@ class RedisService:
     async def drop_promoted(self, post_id: str) -> None:
         """영구 저장소에 옮긴 별을 Redis에서 지웁니다."""
         pipe = self.redis.pipeline(transaction=True)
-        pipe.delete(_post_key(post_id), _acts_key(post_id))
+        pipe.delete(_post_key(post_id), _acts_key(post_id), _replies_key(post_id))
         for key in (ACTIVE_KEY, EXPIRING_KEY, PROMOTE_KEY, RANK_VIEWS_KEY, RANK_RECS_KEY):
             pipe.zrem(key, post_id)
         await pipe.execute()
@@ -456,7 +469,7 @@ class RedisService:
     async def remove_post(self, post_id: str) -> bool:
         """관리자 삭제: 살아 있는 별과 반응 기록, 모든 인덱스를 지웁니다. 있었으면 True."""
         pipe = self.redis.pipeline(transaction=True)
-        pipe.delete(_post_key(post_id), _acts_key(post_id))
+        pipe.delete(_post_key(post_id), _acts_key(post_id), _replies_key(post_id))
         for key in (ACTIVE_KEY, EXPIRING_KEY, PROMOTE_KEY, RANK_VIEWS_KEY, RANK_RECS_KEY):
             pipe.zrem(key, post_id)
         results = await pipe.execute()

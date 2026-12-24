@@ -1,11 +1,26 @@
 /**
  * PixiJS로 그리는 별 우주
  *
- * React와 떨어진 순수 클래스입니다. React 쪽은 sync(stars)로 별 목록만 넘기고,
- * 별을 누르거나 위에 올렸을 때 콜백을 받습니다.
+ * React와 떨어진 순수 클래스입니다. React 쪽은 sync(stars, cosmos)로 별 목록과 우주 지도만
+ * 넘기고, 별이나 은하를 누르거나 위에 올렸을 때 콜백을 받습니다.
+ *
+ * 단계: 우주(전체) → 은하(이어진 행성계 묶음) → 행성계(이야기가 도는 별).
+ * 카메라는 zoomTo로 별·은하에 다가가고, 마우스 휠로도 확대·축소합니다.
  */
 
-import { Application, Container, Graphics, Sprite, Texture, Circle } from "pixi.js";
+import { Application, Container, Graphics, Sprite, Text, Texture, Circle } from "pixi.js";
+
+import {
+  EMPTY_COSMOS,
+  galaxyBounds,
+  galaxyLabel,
+  isSystem,
+  layoutPositions,
+  planetCount,
+  planetOrbits,
+  type Orbit,
+  type Point,
+} from "@/lib/cosmos";
 
 import {
   constellationEdges,
@@ -13,11 +28,10 @@ import {
   remainingSeconds,
   seededRandom,
   starAlpha,
-  starPosition,
   starRadius,
   worldScale,
 } from "@/lib/stars";
-import type { LiveStar } from "@/lib/types";
+import type { Cosmos, LiveStar } from "@/lib/types";
 
 /** 별이 많아지면 우주가 화면보다 넓어져 끌어서 둘러볼 수 있습니다(worldScale). */
 const DUST_PER_SCREEN = 120; // 화면 하나 넓이당 배경 먼지 수
@@ -27,20 +41,47 @@ const COLOR_ACTIVE = 0xd6e6ff;
 const COLOR_BRIGHT = 0xfff4d6;
 const COLOR_PERMANENT = 0xffd27a;
 const COLOR_BLINDED = 0x6f7685;
+const COLOR_PLANET = 0xb8d0ff;
+const COLOR_LINK = 0x9fc3ff;
+const COLOR_NEBULA = 0x8a6cff;
+
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 3.2;
+export const SYSTEM_ZOOM = 2.4;
 
 export interface SceneCallbacks {
   onSelect(id: string): void;
+  onSelectGalaxy?(id: string): void;
   onHover(id: string | null, screen?: { x: number; y: number }): void;
 }
 
 interface StarNode {
   star: LiveStar;
   root: Container;
+  orbitRing: Graphics;
   glow: Sprite;
   core: Sprite;
+  planets: Sprite[];
+  orbits: Orbit[];
   phase: number;
   born: number; // 나타나기 시작한 시각 (애니메이션용)
   dying: number | null; // 사라지기 시작한 시각
+  target: Point; // 가야 할 자리 (0~1)
+  pos: Point; // 지금 그려진 자리 (0~1), 은하로 모일 때 천천히 움직입니다
+}
+
+interface GalaxyNode {
+  id: string;
+  root: Container;
+  nebula: Sprite;
+  label: Text;
+}
+
+interface Camera {
+  zoom: number;
+  /** 화면 가운데에 올 월드 좌표 (확대 전 픽셀) */
+  cx: number;
+  cy: number;
 }
 
 function makeGlowTexture(): Texture {
@@ -66,9 +107,17 @@ export class UniverseScene {
   private dust = new Graphics();
   private world = new Container();
   private lines = new Graphics();
+  private galaxyLayer = new Container();
+  private systemLines = new Graphics();
   private starLayer = new Container();
   private selection = new Graphics();
   private nodes = new Map<string, StarNode>();
+  private galaxies = new Map<string, GalaxyNode>();
+  private cosmos: Cosmos = EMPTY_COSMOS;
+  private positions = new Map<string, Point>();
+  private zoom = 1;
+  private camera: Camera | null = null;
+  private onWheel = (e: WheelEvent) => this.handleWheel(e);
   private selectedId: string | null = null;
   private firstSync = true;
   private drag: { x: number; y: number; wx: number; wy: number; moved: boolean } | null = null;
@@ -111,11 +160,13 @@ export class UniverseScene {
     this.glowTexture = makeGlowTexture();
     const stage = this.app.stage;
     stage.addChild(this.dust, this.world);
-    this.world.addChild(this.lines, this.starLayer, this.selection);
+    this.world.addChild(this.galaxyLayer, this.lines, this.systemLines, this.starLayer, this.selection);
+    this.app.canvas.addEventListener("wheel", this.onWheel, { passive: false });
 
     stage.eventMode = "static";
     stage.hitArea = this.app.screen;
     stage.on("pointerdown", (e) => {
+      this.camera = null; // 끌기 시작하면 카메라 이동을 멈춥니다.
       this.drag = { x: e.global.x, y: e.global.y, wx: this.world.x, wy: this.world.y, moved: false };
     });
     stage.on("globalpointermove", (e) => {
@@ -141,8 +192,8 @@ export class UniverseScene {
   private setWorldPosition(x: number, y: number) {
     const sw = this.app.screen.width;
     const sh = this.app.screen.height;
-    this.world.x = Math.min(0, Math.max(sw - this.worldW, x));
-    this.world.y = Math.min(0, Math.max(sh - this.worldH, y));
+    this.world.x = Math.min(0, Math.max(sw - this.worldW * this.zoom, x));
+    this.world.y = Math.min(0, Math.max(sh - this.worldH * this.zoom, y));
     // 먼지는 절반 속도로 움직여 깊이감을 줍니다.
     this.dust.x = this.world.x * 0.5;
     this.dust.y = this.world.y * 0.5;
@@ -162,6 +213,8 @@ export class UniverseScene {
     }
     for (const node of this.nodes.values()) this.placeNode(node);
     this.drawConstellations();
+    this.drawSystemLinks();
+    this.placeGalaxies();
     if (center) {
       this.setWorldPosition((this.app.screen.width - w) / 2, (this.app.screen.height - h) / 2);
     } else {
@@ -170,8 +223,11 @@ export class UniverseScene {
   }
 
   private placeNode(node: StarNode) {
-    const p = starPosition(node.star);
-    node.root.position.set(p.x * this.worldW, p.y * this.worldH);
+    node.root.position.set(node.pos.x * this.worldW, node.pos.y * this.worldH);
+  }
+
+  private targetOf(star: LiveStar): Point {
+    return this.positions.get(star.id) ?? { x: 0.5, y: 0.5 };
   }
 
   private styleNode(node: StarNode) {
@@ -186,22 +242,57 @@ export class UniverseScene {
     node.glow.scale.set((r * 5) / 32);
     node.core.scale.set((r * 1.3) / 32);
     node.root.hitArea = new Circle(0, 0, Math.max(MIN_HIT_RADIUS, r * 3));
+    this.stylePlanets(node);
+  }
+
+  /** 이야기 수만큼 행성을 두고, 행성계면 궤도를 그립니다. */
+  private stylePlanets(node: StarNode) {
+    const s = node.star;
+    const count = s.status === "blinded" ? 0 : planetCount(s);
+    if (node.orbits.length !== Math.min(count, 8)) {
+      for (const p of node.planets) p.destroy();
+      node.planets = [];
+      node.orbits = planetOrbits(s.id, count);
+      for (const orbit of node.orbits) {
+        const planet = new Sprite(this.glowTexture);
+        planet.anchor.set(0.5);
+        planet.tint = COLOR_PLANET;
+        planet.scale.set((orbit.size * 2.2) / 32);
+        node.root.addChild(planet);
+        node.planets.push(planet);
+      }
+    }
+    const r = starRadius(s);
+    node.orbitRing.clear();
+    if (isSystem(s, this.cosmos.system_min_planets)) {
+      for (const orbit of node.orbits) {
+        node.orbitRing.ellipse(0, 0, orbit.radius * r, orbit.radius * r * 0.6);
+      }
+      node.orbitRing.stroke({ color: COLOR_PLANET, alpha: 0.16, width: 0.6 });
+    }
   }
 
   private createNode(star: LiveStar): StarNode {
     const root = new Container();
+    const orbitRing = new Graphics();
     const glow = new Sprite(this.glowTexture);
     const core = new Sprite(this.glowTexture);
     glow.anchor.set(0.5);
     core.anchor.set(0.5);
-    root.addChild(glow, core);
+    root.addChild(orbitRing, glow, core);
+    const target = this.targetOf(star);
     root.eventMode = "static";
     root.cursor = "pointer";
     const node: StarNode = {
       star,
       root,
+      orbitRing,
       glow,
       core,
+      planets: [],
+      orbits: [],
+      target,
+      pos: { ...target },
       phase: (hashString(star.id) % 1000) / 159,
       born: this.firstSync ? 0 : performance.now(),
       dying: null,
@@ -221,9 +312,14 @@ export class UniverseScene {
     return node;
   }
 
-  /** 새 별 목록으로 맞춥니다: 새 별은 태어나고, 빠진 별은 흐려지며 사라집니다. */
-  sync(stars: LiveStar[]) {
+  /**
+   * 새 별 목록과 우주 지도로 맞춥니다: 새 별은 태어나고, 빠진 별은 흐려지며 사라집니다.
+   * 은하에 들어간 행성계는 은하 자리로 천천히 옮겨 갑니다.
+   */
+  sync(stars: LiveStar[], cosmos: Cosmos = this.cosmos) {
     if (this.destroyed) return;
+    this.cosmos = cosmos;
+    this.positions = layoutPositions(stars, cosmos);
     const seen = new Set<string>();
     for (const star of stars) {
       seen.add(star.id);
@@ -232,8 +328,12 @@ export class UniverseScene {
         const statusChanged = node.star.status !== star.status;
         node.star = star;
         node.dying = null;
+        node.target = this.targetOf(star);
+        if (statusChanged || this.firstSync || this.reducedMotion) {
+          node.pos = { ...node.target };
+          this.placeNode(node);
+        }
         this.styleNode(node);
-        if (statusChanged) this.placeNode(node);
       } else {
         this.nodes.set(star.id, this.createNode(star));
       }
@@ -256,10 +356,148 @@ export class UniverseScene {
     }
     this.firstSync = false;
     this.drawConstellations();
+    this.syncGalaxies(stars);
+    this.drawSystemLinks();
   }
 
   select(id: string | null) {
     this.selectedId = id;
+  }
+
+  /** 은하마다 성운 빛과 이름표를 둡니다. */
+  private syncGalaxies(stars: LiveStar[]) {
+    const seen = new Set<string>();
+    for (const galaxy of this.cosmos.galaxies) {
+      seen.add(galaxy.id);
+      let node = this.galaxies.get(galaxy.id);
+      if (!node) {
+        const root = new Container();
+        const nebula = new Sprite(this.glowTexture);
+        nebula.anchor.set(0.5);
+        nebula.tint = COLOR_NEBULA;
+        nebula.alpha = 0.22;
+        const label = new Text({
+          text: "",
+          style: { fill: 0xcfc3ff, fontSize: 12, fontFamily: "Pretendard, sans-serif" },
+        });
+        label.anchor.set(0.5, 0);
+        label.alpha = 0.8;
+        root.addChild(nebula, label);
+        root.eventMode = "static";
+        root.cursor = "pointer";
+        const id = galaxy.id;
+        root.on("pointertap", () => {
+          if (this.suppressTap) return;
+          this.callbacks.onSelectGalaxy?.(id);
+        });
+        node = { id, root, nebula, label };
+        this.galaxies.set(id, node);
+        this.galaxyLayer.addChild(root);
+      }
+      node.label.text = galaxyLabel(galaxy, stars);
+    }
+    for (const [id, node] of this.galaxies) {
+      if (!seen.has(id)) {
+        node.root.destroy({ children: true });
+        this.galaxies.delete(id);
+      }
+    }
+    this.placeGalaxies();
+  }
+
+  private placeGalaxies() {
+    for (const galaxy of this.cosmos.galaxies) {
+      const node = this.galaxies.get(galaxy.id);
+      if (!node) continue;
+      const { center, span } = galaxyBounds(galaxy, this.positions);
+      const cx = center.x * this.worldW;
+      const cy = center.y * this.worldH;
+      const size = Math.max(140, span * Math.min(this.worldW, this.worldH) * 2.2);
+      node.root.position.set(cx, cy);
+      node.nebula.scale.set(size / 64, (size * 0.7) / 64);
+      node.label.position.set(0, size * 0.32);
+      node.root.hitArea = new Circle(0, 0, size * 0.3);
+    }
+  }
+
+  /** 서로 허락해 이어진 행성계 사이의 선 */
+  private drawSystemLinks() {
+    this.systemLines.clear();
+    let drawn = false;
+    for (const link of this.cosmos.links) {
+      const a = this.nodes.get(link.a);
+      const b = this.nodes.get(link.b);
+      if (!a || !b || a.dying !== null || b.dying !== null) continue;
+      this.systemLines.moveTo(a.root.x, a.root.y).lineTo(b.root.x, b.root.y);
+      drawn = true;
+    }
+    if (drawn) this.systemLines.stroke({ color: COLOR_LINK, alpha: 0.45, width: 1.2 });
+  }
+
+  /**
+   * 카메라를 옮깁니다.
+   * - 별 ID: 그 별(행성계)에 다가갑니다.
+   * - "galaxy:" + 은하 ID: 은하 하나가 화면에 다 들어오게 다가갑니다.
+   * - null: 우주 전체로 물러납니다.
+   */
+  zoomTo(target: string | null) {
+    const sw = this.app.screen.width;
+    const sh = this.app.screen.height;
+    if (target === null) {
+      this.camera = { zoom: 1, cx: (sw / 2 - this.world.x) / this.zoom, cy: (sh / 2 - this.world.y) / this.zoom };
+    } else if (target.startsWith("galaxy:")) {
+      const galaxy = this.cosmos.galaxies.find((g) => g.id === target.slice(7));
+      if (!galaxy) return;
+      const { center, span } = galaxyBounds(galaxy, this.positions);
+      const fit = Math.min(sw, sh) / Math.max(1, span * Math.min(this.worldW, this.worldH) * 2.4);
+      this.camera = {
+        zoom: clampZoom(fit),
+        cx: center.x * this.worldW,
+        cy: center.y * this.worldH,
+      };
+    } else {
+      const node = this.nodes.get(target);
+      if (!node) return;
+      this.camera = { zoom: SYSTEM_ZOOM, cx: node.target.x * this.worldW, cy: node.target.y * this.worldH };
+    }
+    if (this.reducedMotion) this.applyCamera(1);
+  }
+
+  private applyCamera(k: number) {
+    const cam = this.camera;
+    if (!cam) return;
+    const sw = this.app.screen.width;
+    const sh = this.app.screen.height;
+    const nextZoom = this.zoom + (cam.zoom - this.zoom) * k;
+    // 지금 가운데에 있는 월드 점을 목표 점으로 조금씩 옮깁니다.
+    const curCx = (sw / 2 - this.world.x) / this.zoom;
+    const curCy = (sh / 2 - this.world.y) / this.zoom;
+    const cx = curCx + (cam.cx - curCx) * k;
+    const cy = curCy + (cam.cy - curCy) * k;
+    this.zoom = nextZoom;
+    this.world.scale.set(this.zoom);
+    this.setWorldPosition(sw / 2 - cx * this.zoom, sh / 2 - cy * this.zoom);
+    if (Math.abs(cam.zoom - this.zoom) < 0.003 && Math.hypot(cam.cx - cx, cam.cy - cy) < 0.5) {
+      this.zoom = cam.zoom;
+      this.world.scale.set(this.zoom);
+      this.camera = null;
+    }
+  }
+
+  /** 마우스 휠: 마우스가 가리키는 곳을 중심으로 확대·축소 */
+  private handleWheel(e: WheelEvent) {
+    e.preventDefault();
+    this.camera = null;
+    const rect = this.app.canvas.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+    const wx = (px - this.world.x) / this.zoom;
+    const wy = (py - this.world.y) / this.zoom;
+    const next = clampZoom(this.zoom * Math.exp(-e.deltaY * 0.0015));
+    if (next === this.zoom) return;
+    this.zoom = next;
+    this.world.scale.set(this.zoom);
+    this.setWorldPosition(px - wx * this.zoom, py - wy * this.zoom);
   }
 
   /** 별 하나를 화면 가운데로 옮깁니다 (공유 링크로 들어왔을 때 등). */
@@ -267,8 +505,8 @@ export class UniverseScene {
     const node = this.nodes.get(id);
     if (!node) return;
     this.setWorldPosition(
-      this.app.screen.width / 2 - node.root.x,
-      this.app.screen.height / 2 - node.root.y,
+      this.app.screen.width / 2 - node.root.x * this.zoom,
+      this.app.screen.height / 2 - node.root.y * this.zoom,
     );
   }
 
@@ -290,7 +528,28 @@ export class UniverseScene {
     const now = performance.now();
     const wall = Date.now();
     const t = now / 1000;
+    if (this.camera) this.applyCamera(this.reducedMotion ? 1 : 0.12);
+    let moved = false;
     for (const [id, node] of this.nodes) {
+      // 은하로 모이거나 흩어질 때 자리를 천천히 옮깁니다.
+      const dx = node.target.x - node.pos.x;
+      const dy = node.target.y - node.pos.y;
+      if (dx !== 0 || dy !== 0) {
+        if (Math.abs(dx) < 0.0005 && Math.abs(dy) < 0.0005) node.pos = { ...node.target };
+        else node.pos = { x: node.pos.x + dx * 0.06, y: node.pos.y + dy * 0.06 };
+        this.placeNode(node);
+        moved = true;
+      }
+      if (node.planets.length > 0) {
+        const r = starRadius(node.star);
+        node.orbits.forEach((orbit, i) => {
+          const a = orbit.phase + (this.reducedMotion ? 0 : t * orbit.speed);
+          node.planets[i].position.set(
+            Math.cos(a) * orbit.radius * r,
+            Math.sin(a) * orbit.radius * r * 0.6,
+          );
+        });
+      }
       let alpha = starAlpha(node.star, wall);
       let scale = 1;
 
@@ -328,6 +587,12 @@ export class UniverseScene {
       node.root.scale.set(scale);
     }
 
+    if (moved) {
+      this.drawConstellations();
+      this.drawSystemLinks();
+      this.placeGalaxies();
+    }
+
     this.selection.clear();
     const sel = this.selectedId ? this.nodes.get(this.selectedId) : null;
     if (sel) {
@@ -342,7 +607,12 @@ export class UniverseScene {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.app.canvas.removeEventListener("wheel", this.onWheel);
     this.app.destroy({ removeView: true }, { children: true, texture: false });
     this.glowTexture.destroy(true);
   }
+}
+
+function clampZoom(z: number): number {
+  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
 }

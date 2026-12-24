@@ -10,8 +10,13 @@ Redis는 살아 있는 별(수명이 있는 별)만 들고 있고, 점수가 기
 
 별 레코드(dict) 필드:
     id, content_type, content, tags(list[str]), author_id, created_at(ISO),
-    promoted_at(ISO), views, recommendations, reports, score, status
+    promoted_at(ISO), views, recommendations, reports, score, status, planets
 status는 "permanent"(공개) 또는 "blinded"(신고로 가려짐)입니다.
+planets는 이 별에 이어 쓴 이야기(행성) 수입니다(가려진 이야기 포함).
+
+이야기 레코드(dict) 필드:
+    id, star_id, content, author_id, created_at(ISO), recommendations, reports, status
+status는 "permanent" 또는 "blinded"입니다. 영원히 남는 별의 이야기도 영원히 남습니다.
 """
 
 import asyncio
@@ -24,6 +29,7 @@ from pathlib import Path
 from typing import Literal, Optional, Protocol
 
 ReactionKind = Literal["view", "recommend", "report"]
+ReplyReactionKind = Literal["recommend", "report"]
 
 _COUNTER = {"view": "views", "recommend": "recommendations", "report": "reports"}
 
@@ -36,6 +42,23 @@ class ReactionResult:
     recommendations: int = 0
     reports: int = 0
     score: int = 0
+    status: str = ""
+    newly_blinded: bool = False
+
+
+@dataclass
+class AddReplyResult:
+    found: bool  # 별이 있고 가려지지 않았는지
+    full: bool = False  # 이야기 수 상한에 닿았는지
+    planets: int = 0
+
+
+@dataclass
+class ReplyReactionResult:
+    found: bool
+    duplicate: bool = False
+    recommendations: int = 0
+    reports: int = 0
     status: str = ""
     newly_blinded: bool = False
 
@@ -64,7 +87,39 @@ class StarStore(Protocol):
         ...
 
     async def delete_star(self, star_id: str) -> bool:
-        """별과 반응 기록을 지웁니다(관리자 삭제). 있었으면 True."""
+        """별과 반응 기록, 이야기를 지웁니다(관리자 삭제). 있었으면 True."""
+        ...
+
+    async def save_replies(
+        self,
+        star_id: str,
+        replies: list[dict],
+        reactions: list[tuple[str, str, ReplyReactionKind]],
+    ) -> None:
+        """승격된 별의 이야기와 반응(이야기 ID, 익명 ID, 종류)을 저장합니다. 다시 저장해도 안전합니다."""
+        ...
+
+    async def list_replies(self, star_id: str) -> list[dict]:
+        """별의 이야기를 쓴 순서대로 돌려줍니다 (가려진 이야기 포함)."""
+        ...
+
+    async def add_reply(self, reply: dict, max_per_star: int) -> AddReplyResult:
+        """영원히 남는 별에 이야기를 더합니다. 가려진 별에는 더하지 않습니다."""
+        ...
+
+    async def react_reply(
+        self,
+        star_id: str,
+        reply_id: str,
+        anon_id: str,
+        kind: ReplyReactionKind,
+        blind_threshold: int,
+    ) -> ReplyReactionResult:
+        """이야기에 1인 1회 공감·신고를 기록합니다. 가려진 이야기에는 신고만 받습니다."""
+        ...
+
+    async def delete_reply(self, star_id: str, reply_id: str) -> bool:
+        """이야기 하나를 지웁니다(관리자 삭제). 있었으면 True."""
         ...
 
     async def list_for_admin(
@@ -104,7 +159,31 @@ class SqliteStarStore:
         created_at TEXT NOT NULL,
         PRIMARY KEY (star_id, anon_id, kind)
     );
+    CREATE TABLE IF NOT EXISTS star_replies (
+        id TEXT PRIMARY KEY,
+        star_id TEXT NOT NULL REFERENCES stars(id) ON DELETE CASCADE,
+        content TEXT NOT NULL,
+        author_id TEXT,
+        created_at TEXT NOT NULL,
+        recommendations INTEGER NOT NULL DEFAULT 0,
+        reports INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'permanent'
+    );
+    CREATE INDEX IF NOT EXISTS star_replies_star_idx ON star_replies (star_id, created_at, id);
+    CREATE TABLE IF NOT EXISTS star_reply_reactions (
+        reply_id TEXT NOT NULL REFERENCES star_replies(id) ON DELETE CASCADE,
+        anon_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (reply_id, anon_id, kind)
+    );
     """
+
+    # 별 레코드를 읽을 때 이야기 수(planets)를 함께 셉니다.
+    _STAR_SELECT = (
+        "SELECT stars.*, (SELECT COUNT(*) FROM star_replies r WHERE r.star_id = stars.id) "
+        "AS planets FROM stars"
+    )
 
     def __init__(self, path: str = ":memory:"):
         if path != ":memory:":
@@ -151,7 +230,9 @@ class SqliteStarStore:
 
     def _get_sync(self, star_id: str) -> Optional[dict]:
         with self._lock:
-            row = self._conn.execute("SELECT * FROM stars WHERE id = ?", (star_id,)).fetchone()
+            row = self._conn.execute(
+                f"{self._STAR_SELECT} WHERE id = ?", (star_id,)
+            ).fetchone()
         return self._row_to_star(row) if row else None
 
     async def get_star(self, star_id: str) -> Optional[dict]:
@@ -160,6 +241,12 @@ class SqliteStarStore:
     def _delete_sync(self, star_id: str) -> bool:
         with self._lock, self._conn:
             self._conn.execute("DELETE FROM star_reactions WHERE star_id = ?", (star_id,))
+            self._conn.execute(
+                "DELETE FROM star_reply_reactions WHERE reply_id IN "
+                "(SELECT id FROM star_replies WHERE star_id = ?)",
+                (star_id,),
+            )
+            self._conn.execute("DELETE FROM star_replies WHERE star_id = ?", (star_id,))
             return self._conn.execute("DELETE FROM stars WHERE id = ?", (star_id,)).rowcount > 0
 
     async def delete_star(self, star_id: str) -> bool:
@@ -195,7 +282,7 @@ class SqliteStarStore:
         offset = (page - 1) * per_page
         with self._lock:
             rows = self._conn.execute(
-                "SELECT * FROM stars WHERE status = 'permanent' "
+                f"{self._STAR_SELECT} WHERE status = 'permanent' "
                 "ORDER BY promoted_at DESC, id DESC LIMIT ? OFFSET ?",
                 (per_page, offset),
             ).fetchall()
@@ -258,6 +345,145 @@ class SqliteStarStore:
         return await asyncio.to_thread(
             self._react_sync, star_id, anon_id, kind, blind_threshold
         )
+
+
+    # ---- 이야기(행성) ----
+
+    def _save_replies_sync(
+        self, star_id: str, replies: list[dict], reactions: list[tuple[str, str, str]]
+    ) -> None:
+        with self._lock, self._conn:
+            self._conn.executemany(
+                """
+                INSERT INTO star_replies (id, star_id, content, author_id, created_at,
+                                          recommendations, reports, status)
+                VALUES (:id, :star_id, :content, :author_id, :created_at,
+                        :recommendations, :reports, :status)
+                ON CONFLICT(id) DO NOTHING
+                """,
+                [{**r, "star_id": star_id} for r in replies],
+            )
+            now = _now_iso()
+            self._conn.executemany(
+                "INSERT OR IGNORE INTO star_reply_reactions (reply_id, anon_id, kind, created_at) "
+                "SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM star_replies WHERE id = ?)",
+                [(rid, anon_id, kind, now, rid) for rid, anon_id, kind in reactions],
+            )
+
+    async def save_replies(
+        self,
+        star_id: str,
+        replies: list[dict],
+        reactions: list[tuple[str, str, ReplyReactionKind]],
+    ) -> None:
+        await asyncio.to_thread(self._save_replies_sync, star_id, list(replies), list(reactions))
+
+    def _list_replies_sync(self, star_id: str) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM star_replies WHERE star_id = ? ORDER BY created_at, id",
+                (star_id,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    async def list_replies(self, star_id: str) -> list[dict]:
+        return await asyncio.to_thread(self._list_replies_sync, star_id)
+
+    def _add_reply_sync(self, reply: dict, max_per_star: int) -> AddReplyResult:
+        with self._lock, self._conn:
+            star = self._conn.execute(
+                "SELECT status FROM stars WHERE id = ?", (reply["star_id"],)
+            ).fetchone()
+            if star is None or star["status"] != "permanent":
+                return AddReplyResult(found=False)
+            planets = self._conn.execute(
+                "SELECT COUNT(*) FROM star_replies WHERE star_id = ?", (reply["star_id"],)
+            ).fetchone()[0]
+            if planets >= max_per_star:
+                return AddReplyResult(found=True, full=True, planets=planets)
+            self._conn.execute(
+                """
+                INSERT INTO star_replies (id, star_id, content, author_id, created_at,
+                                          recommendations, reports, status)
+                VALUES (:id, :star_id, :content, :author_id, :created_at, 0, 0, 'permanent')
+                """,
+                reply,
+            )
+            return AddReplyResult(found=True, planets=planets + 1)
+
+    async def add_reply(self, reply: dict, max_per_star: int) -> AddReplyResult:
+        return await asyncio.to_thread(self._add_reply_sync, dict(reply), max_per_star)
+
+    def _react_reply_sync(
+        self, star_id: str, reply_id: str, anon_id: str, kind: str, blind_threshold: int
+    ) -> ReplyReactionResult:
+        with self._lock, self._conn:
+            row = self._conn.execute(
+                "SELECT * FROM star_replies WHERE id = ? AND star_id = ?", (reply_id, star_id)
+            ).fetchone()
+            if row is None:
+                return ReplyReactionResult(found=False)
+
+            def result(r: sqlite3.Row, **extra) -> ReplyReactionResult:
+                return ReplyReactionResult(
+                    found=True,
+                    recommendations=r["recommendations"],
+                    reports=r["reports"],
+                    status=r["status"],
+                    **extra,
+                )
+
+            if row["status"] == "blinded" and kind != "report":
+                return result(row)
+            inserted = self._conn.execute(
+                "INSERT OR IGNORE INTO star_reply_reactions (reply_id, anon_id, kind, created_at) "
+                "VALUES (?, ?, ?, ?)",
+                (reply_id, anon_id, kind, _now_iso()),
+            ).rowcount
+            if not inserted:
+                return result(row, duplicate=True)
+            column = _COUNTER[kind]
+            self._conn.execute(
+                f"UPDATE star_replies SET {column} = {column} + 1 WHERE id = ?", (reply_id,)
+            )
+            newly_blinded = False
+            if kind == "report" and row["reports"] + 1 >= blind_threshold:
+                if row["status"] != "blinded":
+                    self._conn.execute(
+                        "UPDATE star_replies SET status = 'blinded' WHERE id = ?", (reply_id,)
+                    )
+                    newly_blinded = True
+            row = self._conn.execute(
+                "SELECT * FROM star_replies WHERE id = ?", (reply_id,)
+            ).fetchone()
+            return result(row, newly_blinded=newly_blinded)
+
+    async def react_reply(
+        self,
+        star_id: str,
+        reply_id: str,
+        anon_id: str,
+        kind: ReplyReactionKind,
+        blind_threshold: int,
+    ) -> ReplyReactionResult:
+        return await asyncio.to_thread(
+            self._react_reply_sync, star_id, reply_id, anon_id, kind, blind_threshold
+        )
+
+    def _delete_reply_sync(self, star_id: str, reply_id: str) -> bool:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "DELETE FROM star_reply_reactions WHERE reply_id = ?", (reply_id,)
+            )
+            return (
+                self._conn.execute(
+                    "DELETE FROM star_replies WHERE id = ? AND star_id = ?", (reply_id, star_id)
+                ).rowcount
+                > 0
+            )
+
+    async def delete_reply(self, star_id: str, reply_id: str) -> bool:
+        return await asyncio.to_thread(self._delete_reply_sync, star_id, reply_id)
 
 
 class SupabaseStarStore:
@@ -386,6 +612,121 @@ class SupabaseStarStore:
         return await asyncio.to_thread(
             self._react_sync, star_id, anon_id, kind, blind_threshold
         )
+
+    # ---- 이야기(행성) ----
+    # 테이블과 함수는 supabase/migrations/0003_star_replies.sql에 있습니다.
+    # stars.planets는 함수(add_star_reply, refresh_star_planets)가 맞춥니다.
+
+    def _save_replies_sync(
+        self, star_id: str, replies: list[dict], reactions: list[tuple[str, str, str]]
+    ) -> None:
+        if replies:
+            self._client.table("star_replies").upsert(
+                [{**r, "star_id": star_id} for r in replies],
+                on_conflict="id",
+                ignore_duplicates=True,
+            ).execute()
+        if reactions:
+            self._client.table("star_reply_reactions").upsert(
+                [{"reply_id": rid, "anon_id": a, "kind": k} for rid, a, k in reactions],
+                on_conflict="reply_id,anon_id,kind",
+                ignore_duplicates=True,
+            ).execute()
+        self._client.rpc("refresh_star_planets", {"p_star_id": star_id}).execute()
+
+    async def save_replies(
+        self,
+        star_id: str,
+        replies: list[dict],
+        reactions: list[tuple[str, str, ReplyReactionKind]],
+    ) -> None:
+        await asyncio.to_thread(self._save_replies_sync, star_id, list(replies), list(reactions))
+
+    def _list_replies_sync(self, star_id: str) -> list[dict]:
+        res = (
+            self._client.table("star_replies")
+            .select("*")
+            .eq("star_id", star_id)
+            .order("created_at")
+            .order("id")
+            .execute()
+        )
+        return [dict(r) for r in res.data or []]
+
+    async def list_replies(self, star_id: str) -> list[dict]:
+        return await asyncio.to_thread(self._list_replies_sync, star_id)
+
+    def _add_reply_sync(self, reply: dict, max_per_star: int) -> AddReplyResult:
+        res = self._client.rpc(
+            "add_star_reply",
+            {
+                "p_id": reply["id"],
+                "p_star_id": reply["star_id"],
+                "p_content": reply["content"],
+                "p_author_id": reply.get("author_id"),
+                "p_created_at": reply["created_at"],
+                "p_max": max_per_star,
+            },
+        ).execute()
+        row = (res.data or [None])[0]
+        if not row or not row.get("r_found"):
+            return AddReplyResult(found=False)
+        return AddReplyResult(found=True, full=bool(row["r_full"]), planets=row["r_planets"])
+
+    async def add_reply(self, reply: dict, max_per_star: int) -> AddReplyResult:
+        return await asyncio.to_thread(self._add_reply_sync, dict(reply), max_per_star)
+
+    def _react_reply_sync(
+        self, star_id: str, reply_id: str, anon_id: str, kind: str, blind_threshold: int
+    ) -> ReplyReactionResult:
+        res = self._client.rpc(
+            "react_to_star_reply",
+            {
+                "p_star_id": star_id,
+                "p_reply_id": reply_id,
+                "p_anon_id": anon_id,
+                "p_kind": kind,
+                "p_blind_threshold": blind_threshold,
+            },
+        ).execute()
+        row = (res.data or [None])[0]
+        if not row or not row.get("r_found"):
+            return ReplyReactionResult(found=False)
+        return ReplyReactionResult(
+            found=True,
+            duplicate=bool(row["r_duplicate"]),
+            recommendations=row["r_recommendations"],
+            reports=row["r_reports"],
+            status=row["r_status"],
+            newly_blinded=bool(row["r_newly_blinded"]),
+        )
+
+    async def react_reply(
+        self,
+        star_id: str,
+        reply_id: str,
+        anon_id: str,
+        kind: ReplyReactionKind,
+        blind_threshold: int,
+    ) -> ReplyReactionResult:
+        return await asyncio.to_thread(
+            self._react_reply_sync, star_id, reply_id, anon_id, kind, blind_threshold
+        )
+
+    def _delete_reply_sync(self, star_id: str, reply_id: str) -> bool:
+        # star_reply_reactions는 on delete cascade로 함께 지워집니다.
+        res = (
+            self._client.table("star_replies")
+            .delete()
+            .eq("id", reply_id)
+            .eq("star_id", star_id)
+            .execute()
+        )
+        self._client.rpc("refresh_star_planets", {"p_star_id": star_id}).execute()
+        return bool(res.data)
+
+    async def delete_reply(self, star_id: str, reply_id: str) -> bool:
+        return await asyncio.to_thread(self._delete_reply_sync, star_id, reply_id)
 
 
 def build_star_store(settings) -> StarStore:

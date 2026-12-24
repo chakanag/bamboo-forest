@@ -33,6 +33,7 @@ const star = {
   score: 0,
   brightness: 0,
   status: "active",
+  planets: 0,
 };
 
 describe("익명 토큰", () => {
@@ -169,5 +170,56 @@ describe("에러", () => {
   it("실시간 주소를 만든다", () => {
     const api = createApiClient({ baseUrl: "http://api/", storage: memoryStorage() });
     expect(api.streamUrl()).toBe("http://api/api/v1/stream");
+  });
+});
+
+describe("행성계·은하 API", () => {
+  it("이야기를 쓸 때 별 주소 아래로 내용만 보낸다", async () => {
+    const storage = memoryStorage({ [TOKEN_STORAGE_KEY]: "t1" });
+    const fetchMock = vi.fn().mockResolvedValue(json(201, { reply: {}, star: {}, became_system: false }));
+    const api = createApiClient({ baseUrl: "http://api", storage, fetch: fetchMock });
+
+    await api.createReply("post_1", "이어 쓰는 이야기");
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("http://api/api/v1/posts/post_1/replies");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body)).toEqual({ content: "이어 쓰는 이야기" });
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer t1");
+  });
+
+  it("잇기 요청·수락·끊기 주소", async () => {
+    const storage = memoryStorage({ [TOKEN_STORAGE_KEY]: "t1" });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(json(200, { state: "requested", newly_linked: false, message: null }))
+      .mockResolvedValueOnce(json(200, { state: "linked", newly_linked: true, message: null }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const api = createApiClient({ baseUrl: "http://api", storage, fetch: fetchMock });
+
+    expect((await api.requestLink("a", "b")).state).toBe("requested");
+    expect((await api.acceptLink("b", "a")).state).toBe("linked");
+    expect(await api.removeLink("a", "b")).toBeNull();
+
+    expect(fetchMock.mock.calls[0][0]).toBe("http://api/api/v1/posts/a/links");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ target_id: "b" });
+    expect(fetchMock.mock.calls[1][0]).toBe("http://api/api/v1/posts/b/links/a/accept");
+    expect(fetchMock.mock.calls[2][0]).toBe("http://api/api/v1/posts/a/links/b");
+    expect(fetchMock.mock.calls[2][1].method).toBe("DELETE");
+  });
+
+  it("선 목록은 토큰이 있으면 함께 보내 별지기인지 알린다", async () => {
+    const storage = memoryStorage({ [TOKEN_STORAGE_KEY]: "t1" });
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(async () => json(200, { star_id: "a", is_keeper: true, links: [] }));
+    const api = createApiClient({ baseUrl: "http://api", storage, fetch: fetchMock });
+
+    await api.listLinks("a");
+    await api.cosmos();
+
+    expect(new Headers(fetchMock.mock.calls[0][1].headers).get("Authorization")).toBe("Bearer t1");
+    expect(fetchMock.mock.calls[1][0]).toBe("http://api/api/v1/cosmos");
+    expect(new Headers(fetchMock.mock.calls[1][1].headers).has("Authorization")).toBe(false);
   });
 });

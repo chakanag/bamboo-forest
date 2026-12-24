@@ -1042,3 +1042,195 @@ a.button:focus-visible,
   display: grid;
   gap: 0.35rem;
 }
+
+/* ---- 행성계·은하 ---- */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.kind-badge {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 0.72rem;
+  color: #b8d0ff;
+}
+
+.kind-badge.galaxy {
+  color: #cfc3ff;
+}
+
+.breadcrumb {
+  position: absolute;
+  z-index: 15;
+  left: 1.25rem;
+  top: 5.5rem;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  max-width: calc(100vw - 2.5rem);
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.breadcrumb button {
+  padding: 0.2rem 0.55rem;
+  font-size: 0.85rem;
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.breadcrumb [aria-current="page"] {
+  color: var(--text, #fff);
+}
+
+.stories {
+  margin-top: 1rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--border);
+}
+
+.stories-title {
+  margin: 0 0 0.25rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.stories-hint {
+  margin: 0 0 0.75rem;
+  font-size: 0.78rem;
+}
+
+.story-list {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.story {
+  padding: 0.55rem 0.7rem;
+  border-radius: 10px;
+  background: rgba(184, 208, 255, 0.06);
+  border: 1px solid var(--border);
+}
+
+.story p {
+  margin: 0 0 0.35rem;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.story.blinded p {
+  color: var(--muted);
+}
+
+.story-actions {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.story-actions button {
+  padding: 0.15rem 0.5rem;
+  font-size: 0.75rem;
+}
+
+.story-form textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 3.2rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.story-form-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 0.4rem;
+}
+
+.story-form .count {
+  font-size: 0.75rem;
+}
+
+.story-form .count.over {
+  color: #ff9a9a;
+}
+
+.galaxy-members {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.galaxy-members button {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  text-align: left;
+}
+
+.links {
+  margin-top: 1rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--border);
+}
+
+.links-subtitle {
+  margin: 0.75rem 0 0.35rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.link-list {
+  list-style: none;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.link-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.link-list .link-name {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.link-list button:not(.link-name) {
+  padding: 0.2rem 0.55rem;
+  font-size: 0.78rem;
+}

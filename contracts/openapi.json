@@ -23,6 +23,65 @@
         "title": "AdminLoginRequest",
         "type": "object"
       },
+      "AdminReply": {
+        "description": "관리자용 이야기 (가려진 이야기도 본문을 보여 줍니다)",
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "location": {
+            "enum": [
+              "live",
+              "permanent"
+            ],
+            "title": "Location",
+            "type": "string"
+          },
+          "recommendations": {
+            "default": 0,
+            "title": "Recommendations",
+            "type": "integer"
+          },
+          "reports": {
+            "default": 0,
+            "title": "Reports",
+            "type": "integer"
+          },
+          "star_id": {
+            "title": "Star Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "blinded",
+              "permanent"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "star_id",
+          "content",
+          "created_at",
+          "status",
+          "location"
+        ],
+        "title": "AdminReply",
+        "type": "object"
+      },
       "AdminSessionInfo": {
         "properties": {
           "expires_at": {
@@ -559,6 +618,60 @@
         "title": "ContentRejectedResponse",
         "type": "object"
       },
+      "CosmosLink": {
+        "description": "서로 허락해 이어진 두 행성계 (a < b)",
+        "properties": {
+          "a": {
+            "title": "A",
+            "type": "string"
+          },
+          "b": {
+            "title": "B",
+            "type": "string"
+          }
+        },
+        "required": [
+          "a",
+          "b"
+        ],
+        "title": "CosmosLink",
+        "type": "object"
+      },
+      "CosmosResponse": {
+        "description": "우주 전체의 선과 은하",
+        "properties": {
+          "galaxies": {
+            "items": {
+              "$ref": "#/components/schemas/Galaxy"
+            },
+            "title": "Galaxies",
+            "type": "array"
+          },
+          "galaxy_min_systems": {
+            "title": "Galaxy Min Systems",
+            "type": "integer"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/CosmosLink"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "system_min_planets": {
+            "title": "System Min Planets",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "links",
+          "galaxies",
+          "system_min_planets",
+          "galaxy_min_systems"
+        ],
+        "title": "CosmosResponse",
+        "type": "object"
+      },
       "Feedback": {
         "properties": {
           "created_at": {
@@ -702,6 +815,30 @@
           "status"
         ],
         "title": "FeedbackUpdate",
+        "type": "object"
+      },
+      "Galaxy": {
+        "description": "이어진 행성계 묶음",
+        "properties": {
+          "id": {
+            "description": "은하 ID (가장 작은 별 ID로 만듭니다)",
+            "title": "Id",
+            "type": "string"
+          },
+          "star_ids": {
+            "description": "은하에 속한 행성계(별) ID",
+            "items": {
+              "type": "string"
+            },
+            "title": "Star Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "star_ids"
+        ],
+        "title": "Galaxy",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -972,6 +1109,153 @@
         "title": "InviteUpdate",
         "type": "object"
       },
+      "LinkCreate": {
+        "description": "다른 행성계에 잇기 요청",
+        "properties": {
+          "target_id": {
+            "description": "이을 다른 행성계(별) ID",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Target Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_id"
+        ],
+        "title": "LinkCreate",
+        "type": "object"
+      },
+      "LinkItem": {
+        "description": "이 행성계와 다른 행성계 사이의 선이나 요청",
+        "properties": {
+          "star": {
+            "$ref": "#/components/schemas/PostResponse"
+          },
+          "state": {
+            "description": "linked: 이어짐, outgoing: 이쪽에서 요청함, incoming: 저쪽에서 요청이 옴",
+            "enum": [
+              "linked",
+              "outgoing",
+              "incoming"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "star",
+          "state"
+        ],
+        "title": "LinkItem",
+        "type": "object"
+      },
+      "LinkListResponse": {
+        "description": "행성계 하나의 선. 요청(outgoing·incoming)은 별지기에게만 보여 줍니다.",
+        "properties": {
+          "is_keeper": {
+            "description": "요청한 익명 ID가 이 행성계의 별지기인지",
+            "title": "Is Keeper",
+            "type": "boolean"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/LinkItem"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "star_id": {
+            "title": "Star Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "star_id",
+          "is_keeper",
+          "links"
+        ],
+        "title": "LinkListResponse",
+        "type": "object"
+      },
+      "LinkResponse": {
+        "description": "잇기 요청·수락 결과",
+        "properties": {
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "newly_linked": {
+            "default": false,
+            "description": "이번에 선이 이어졌는지",
+            "title": "Newly Linked",
+            "type": "boolean"
+          },
+          "state": {
+            "description": "linked: 선이 이어짐, requested: 상대 별지기의 수락을 기다림",
+            "enum": [
+              "linked",
+              "requested"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "LinkResponse",
+        "type": "object"
+      },
+      "LinkSuggestion": {
+        "properties": {
+          "similarity": {
+            "description": "별과 이야기 글이 겹치는 정도",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Similarity",
+            "type": "number"
+          },
+          "star": {
+            "$ref": "#/components/schemas/PostResponse"
+          }
+        },
+        "required": [
+          "star",
+          "similarity"
+        ],
+        "title": "LinkSuggestion",
+        "type": "object"
+      },
+      "LinkSuggestionResponse": {
+        "description": "이 행성계와 이어 볼 만한 행성계 (비슷한 이야기 순)",
+        "properties": {
+          "star_id": {
+            "title": "Star Id",
+            "type": "string"
+          },
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/LinkSuggestion"
+            },
+            "title": "Suggestions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "star_id",
+          "suggestions"
+        ],
+        "title": "LinkSuggestionResponse",
+        "type": "object"
+      },
       "MetricsDay": {
         "properties": {
           "active": {
@@ -1112,6 +1396,7 @@
           "created_at": "2026-01-13T23:30:00Z",
           "expires_at": "2026-01-13T23:38:00Z",
           "id": "post_123456",
+          "planets": 2,
           "recommendations": 5,
           "reports": 0,
           "score": 67,
@@ -1167,6 +1452,13 @@
             "description": "게시글 고유 ID",
             "title": "Id",
             "type": "string"
+          },
+          "planets": {
+            "default": 0,
+            "description": "이 별에 이어 쓴 이야기(행성) 수. system_min_planets 이상이면 행성계",
+            "minimum": 0.0,
+            "title": "Planets",
+            "type": "integer"
           },
           "recommendations": {
             "default": 0,
@@ -1403,6 +1695,7 @@
           "created_at": "2026-01-13T23:30:00Z",
           "expires_at": "2026-01-13T23:38:00Z",
           "id": "post_123456",
+          "planets": 2,
           "recommendations": 5,
           "reports": 0,
           "score": 67,
@@ -1458,6 +1751,13 @@
             "description": "게시글 고유 ID",
             "title": "Id",
             "type": "string"
+          },
+          "planets": {
+            "default": 0,
+            "description": "이 별에 이어 쓴 이야기(행성) 수. system_min_planets 이상이면 행성계",
+            "minimum": 0.0,
+            "title": "Planets",
+            "type": "integer"
           },
           "recommendations": {
             "default": 0,
@@ -1553,6 +1853,276 @@
           "kind"
         ],
         "title": "RecentError",
+        "type": "object"
+      },
+      "ReplyCreate": {
+        "description": "이야기 쓰기 요청",
+        "properties": {
+          "content": {
+            "description": "이야기 내용 (최대 200자)",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "title": "ReplyCreate",
+        "type": "object"
+      },
+      "ReplyCreateResponse": {
+        "description": "이야기 쓰기 응답",
+        "properties": {
+          "became_system": {
+            "default": false,
+            "description": "이번 이야기로 행성계가 됐는지",
+            "title": "Became System",
+            "type": "boolean"
+          },
+          "reply": {
+            "$ref": "#/components/schemas/ReplyResponse"
+          },
+          "star": {
+            "$ref": "#/components/schemas/StarAfterReply"
+          },
+          "support": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SupportNotice"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "자해·자살 관련 글이면 도움 기관 안내, 아니면 null"
+          }
+        },
+        "required": [
+          "reply",
+          "star"
+        ],
+        "title": "ReplyCreateResponse",
+        "type": "object"
+      },
+      "ReplyListResponse": {
+        "description": "별 하나의 이야기 목록 (쓴 순서)",
+        "properties": {
+          "is_system": {
+            "description": "행성계인지 (이야기가 기준 수 이상)",
+            "title": "Is System",
+            "type": "boolean"
+          },
+          "replies": {
+            "items": {
+              "$ref": "#/components/schemas/ReplyResponse"
+            },
+            "title": "Replies",
+            "type": "array"
+          },
+          "star_id": {
+            "title": "Star Id",
+            "type": "string"
+          },
+          "system_min_planets": {
+            "description": "행성계가 되는 이야기 수",
+            "title": "System Min Planets",
+            "type": "integer"
+          },
+          "total": {
+            "description": "이야기 수",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "star_id",
+          "replies",
+          "total",
+          "is_system",
+          "system_min_planets"
+        ],
+        "title": "ReplyListResponse",
+        "type": "object"
+      },
+      "ReplyReactResponse": {
+        "description": "이야기 공감·신고 결과",
+        "properties": {
+          "duplicate": {
+            "default": false,
+            "description": "이미 같은 반응을 했는지",
+            "title": "Duplicate",
+            "type": "boolean"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "recommendations": {
+            "minimum": 0.0,
+            "title": "Recommendations",
+            "type": "integer"
+          },
+          "reports": {
+            "minimum": 0.0,
+            "title": "Reports",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "blinded",
+              "permanent"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "success": {
+            "description": "이번 반응이 반영됐는지",
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "recommendations",
+          "reports",
+          "status"
+        ],
+        "title": "ReplyReactResponse",
+        "type": "object"
+      },
+      "ReplyResponse": {
+        "description": "이야기(행성) 하나",
+        "properties": {
+          "content": {
+            "description": "이야기 내용 (가려졌으면 빈 문자열)",
+            "title": "Content",
+            "type": "string"
+          },
+          "created_at": {
+            "description": "쓴 시각",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "description": "이야기 고유 ID",
+            "title": "Id",
+            "type": "string"
+          },
+          "recommendations": {
+            "default": 0,
+            "description": "공감수",
+            "minimum": 0.0,
+            "title": "Recommendations",
+            "type": "integer"
+          },
+          "reports": {
+            "default": 0,
+            "description": "신고수",
+            "minimum": 0.0,
+            "title": "Reports",
+            "type": "integer"
+          },
+          "star_id": {
+            "description": "이 이야기가 이어진 별 ID",
+            "title": "Star Id",
+            "type": "string"
+          },
+          "status": {
+            "default": "active",
+            "description": "active: 별과 함께 사는 이야기, permanent: 영원히 남는 별의 이야기, blinded: 가려짐",
+            "enum": [
+              "active",
+              "blinded",
+              "permanent"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "star_id",
+          "content",
+          "created_at"
+        ],
+        "title": "ReplyResponse",
+        "type": "object"
+      },
+      "StarAfterReply": {
+        "description": "이야기가 달린 뒤 부모 별의 상태",
+        "properties": {
+          "brightness": {
+            "default": 0.0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Brightness",
+            "type": "number"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_system": {
+            "title": "Is System",
+            "type": "boolean"
+          },
+          "planets": {
+            "minimum": 0.0,
+            "title": "Planets",
+            "type": "integer"
+          },
+          "score": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Score",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "permanent"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "ttl_seconds": {
+            "description": "남은 수명. 영원히 남는 별은 0",
+            "minimum": 0.0,
+            "title": "Ttl Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "planets",
+          "is_system",
+          "ttl_seconds",
+          "status"
+        ],
+        "title": "StarAfterReply",
         "type": "object"
       },
       "SupportNotice": {
@@ -2631,6 +3201,117 @@
         ]
       }
     },
+    "/api/v1/admin/stars/{post_id}/replies": {
+      "get": {
+        "description": "별에 이어 쓴 이야기 (가려진 이야기도 본문을 보여 줍니다)",
+        "operationId": "list_replies_for_admin_api_v1_admin_stars__post_id__replies_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Post Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdminReply"
+                  },
+                  "title": "Response List Replies For Admin Api V1 Admin Stars  Post Id  Replies Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "별이 없음"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "List Replies For Admin",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/stars/{post_id}/replies/{reply_id}": {
+      "delete": {
+        "description": "이야기 하나 지우기 (되돌릴 수 없음). 부모 별의 이야기 수도 줄어듭니다.",
+        "operationId": "delete_reply_api_v1_admin_stars__post_id__replies__reply_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Post Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "reply_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Reply Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "없음 (사라졌거나 이미 지워짐)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Delete Reply",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/auth/anonymous": {
       "post": {
         "description": "익명 토큰 발급. 기기에 저장해 두고 Authorization: Bearer 헤더로 보내세요.",
@@ -2712,6 +3393,28 @@
         "summary": "Beta Info",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/v1/cosmos": {
+      "get": {
+        "description": "우주 전체의 선(행성계 사이)과 은하. 토큰 없이 읽습니다.",
+        "operationId": "get_cosmos_api_v1_cosmos_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CosmosResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Cosmos",
+        "tags": [
+          "systems"
         ]
       }
     },
@@ -3078,6 +3781,291 @@
         ]
       }
     },
+    "/api/v1/posts/{post_id}/links": {
+      "get": {
+        "description": "행성계 하나의 선. 토큰을 보낸 사람이 별지기이면 주고받은 잇기 요청도 함께 보여 줍니다.",
+        "operationId": "list_links_api_v1_posts__post_id__links_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Post Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Links",
+        "tags": [
+          "systems"
+        ]
+      },
+      "post": {
+        "description": "이 행성계의 별지기가 다른 행성계에 잇기를 요청합니다. 그쪽 별지기가 받아들이면 선이\n생깁니다. 그쪽에서 먼저 요청해 둔 상태면 바로 이어집니다.",
+        "operationId": "request_link_api_v1_posts__post_id__links_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Post Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "같은 별끼리는 이을 수 없음"
+          },
+          "403": {
+            "description": "이 행성계의 별지기가 아님"
+          },
+          "404": {
+            "description": "별이 없음"
+          },
+          "409": {
+            "description": "행성계가 아니거나 가려졌거나 선이 너무 많음, 또는 이미 요청함"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Request Link",
+        "tags": [
+          "systems"
+        ]
+      }
+    },
+    "/api/v1/posts/{post_id}/links/suggestions": {
+      "get": {
+        "description": "이 행성계와 이어 볼 만한 행성계. 별과 이야기 글이 많이 겹치는 순서입니다.",
+        "operationId": "suggest_links_api_v1_posts__post_id__links_suggestions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Post Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkSuggestionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Suggest Links",
+        "tags": [
+          "systems"
+        ]
+      }
+    },
+    "/api/v1/posts/{post_id}/links/{other_id}": {
+      "delete": {
+        "description": "이 행성계의 별지기가 요청을 거절·취소하거나 이어진 선을 끊습니다.",
+        "operationId": "remove_link_api_v1_posts__post_id__links__other_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Post Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "other_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Other Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "별지기가 아님"
+          },
+          "404": {
+            "description": "선이나 요청이 없음"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Remove Link",
+        "tags": [
+          "systems"
+        ]
+      }
+    },
+    "/api/v1/posts/{post_id}/links/{other_id}/accept": {
+      "post": {
+        "description": "이 행성계의 별지기가 다른 행성계에서 온 잇기 요청을 받아들입니다.",
+        "operationId": "accept_link_api_v1_posts__post_id__links__other_id__accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Post Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "other_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Other Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "별지기가 아님"
+          },
+          "404": {
+            "description": "받은 요청이 없음"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Accept Link",
+        "tags": [
+          "systems"
+        ]
+      }
+    },
     "/api/v1/posts/{post_id}/recommend": {
       "post": {
         "description": "공감. 익명 ID당 한 번만 반영되고, 공감마다 밝기 점수가 올라 수명이 늘어납니다.\n점수가 기준에 닿으면 영원히 남는 별이 됩니다.\n같은 네트워크(IP)에서 한 별에 반영하는 공감 수에는 상한이 있습니다.",
@@ -3123,6 +4111,260 @@
         "summary": "Recommend Post",
         "tags": [
           "posts"
+        ]
+      }
+    },
+    "/api/v1/posts/{post_id}/replies": {
+      "get": {
+        "description": "별에 이어 쓴 이야기(행성) 목록 (쓴 순서). 가려진 별이면 이야기도 보여 주지 않습니다.",
+        "operationId": "list_replies_api_v1_posts__post_id__replies_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Post Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplyListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "별이 없음"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Replies",
+        "tags": [
+          "systems"
+        ]
+      },
+      "post": {
+        "description": "별에 이야기(행성)를 이어 씁니다. 별과 같은 모더레이션을 거칩니다.\n이야기를 쓰면 부모 별의 수명이 늘고(한 사람이 별 하나에 한 번), 이야기가 기준 수 이상\n모이면 행성계가 됩니다. 자해·자살 관련 글은 막지 않고 응답의 support에 도움 안내를 싣습니다.",
+        "operationId": "create_reply_api_v1_posts__post_id__replies_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Post Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplyCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplyCreateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentRejectedResponse"
+                }
+              }
+            },
+            "description": "모더레이션으로 거절됨"
+          },
+          "404": {
+            "description": "별이 없음 (사라졌을 수 있음)"
+          },
+          "409": {
+            "description": "가려진 별이거나 이야기가 가득 참"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentRejectedResponse"
+                }
+              }
+            },
+            "description": "모더레이션을 할 수 없어 거절됨"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Reply",
+        "tags": [
+          "systems"
+        ]
+      }
+    },
+    "/api/v1/posts/{post_id}/replies/{reply_id}/recommend": {
+      "post": {
+        "description": "이야기에 공감합니다. 처음 공감한 이야기는 부모 별을 조금 밝힙니다(별 하나에 한 번).",
+        "operationId": "recommend_reply_api_v1_posts__post_id__replies__reply_id__recommend_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Post Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "reply_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Reply Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplyReactResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "별이나 이야기가 없음"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Recommend Reply",
+        "tags": [
+          "systems"
+        ]
+      }
+    },
+    "/api/v1/posts/{post_id}/replies/{reply_id}/report": {
+      "post": {
+        "description": "이야기를 신고합니다. 신고가 기준 수에 닿으면 이야기가 가려집니다.",
+        "operationId": "report_reply_api_v1_posts__post_id__replies__reply_id__report_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Post Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "reply_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Reply Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplyReactResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "별이나 이야기가 없음"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Report Reply",
+        "tags": [
+          "systems"
         ]
       }
     },
@@ -3183,7 +4425,7 @@
             "content": {
               "text/event-stream": {}
             },
-            "description": "Server-Sent Events. 이벤트: ready, star.born(별 전체), star.updated(id와 바뀐 필드), star.permanent(별 전체), star.blinded({id}), star.faded({id}), resync(목록 다시 불러오기). 연결 유지를 위해 주석(: ping)이 주기적으로 옵니다."
+            "description": "Server-Sent Events. 이벤트: ready, star.born(별 전체), star.updated(id와 바뀐 필드), star.permanent(별 전체), star.blinded({id}), star.faded({id}), reply.born(이야기 전체), reply.blinded({id, star_id}), cosmos.updated({}, 선·은하 바뀜), resync(목록 다시 불러오기). 연결 유지를 위해 주석(: ping)이 주기적으로 옵니다."
           },
           "429": {
             "description": "연결 시도가 너무 많음"

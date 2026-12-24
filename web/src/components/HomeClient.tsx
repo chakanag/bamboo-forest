@@ -120,30 +120,29 @@ export default function HomeClient({ initialStarId }: Props) {
             별 띄우기
           </button>
         </div>
+        {view === "universe" && (selectedGalaxy || selectedIsSystem) && (
+          <nav className="breadcrumb" aria-label="우주 안의 위치">
+            <button onClick={() => select(null)}>우주</button>
+            {selectedGalaxy && (
+              <>
+                <span aria-hidden="true">›</span>
+                <button
+                  onClick={() => openGalaxy(selectedGalaxy.id)}
+                  aria-current={!selectedId ? "page" : undefined}
+                >
+                  {galaxyLabel(selectedGalaxy, stars)}
+                </button>
+              </>
+            )}
+            {selectedIsSystem && (
+              <>
+                <span aria-hidden="true">›</span>
+                <span aria-current="page">행성계</span>
+              </>
+            )}
+          </nav>
+        )}
       </header>
-
-      {view === "universe" && (selectedGalaxy || selectedIsSystem) && (
-        <nav className="breadcrumb" aria-label="우주 안의 위치">
-          <button onClick={() => select(null)}>우주</button>
-          {selectedGalaxy && (
-            <>
-              <span aria-hidden="true">›</span>
-              <button
-                onClick={() => openGalaxy(selectedGalaxy.id)}
-                aria-current={!selectedId ? "page" : undefined}
-              >
-                {galaxyLabel(selectedGalaxy, stars)}
-              </button>
-            </>
-          )}
-          {selectedIsSystem && (
-            <>
-              <span aria-hidden="true">›</span>
-              <span aria-current="page">행성계</span>
-            </>
-          )}
-        </nav>
-      )}
 
       {view === "universe" ? (
         <Universe

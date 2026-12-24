@@ -67,7 +67,7 @@ npm run build
 | `src/lib/passkey.ts`, `src/components/account/` | 패스키 만들기·쓰기, 내 별 화면과 가입·로그인·탈퇴 창 |
 | `src/lib/stars.ts` | 별 자리(id로 고정), 크기, 밝기, 남은 수명, 별자리 선 계산 (순수 함수) |
 | `src/lib/useStars.ts` | 살아 있는 별 + 영원히 남는 별을 20초마다 새로 고침 |
-| `src/components/universe/scene.ts` | PixiJS 별 우주. 끌어서 둘러보기, 반짝임, 태어나고 사라지는 애니메이션 |
+| `src/components/universe/scene.ts` | PixiJS 별 우주. 끌어서 둘러보기, 반짝임, 태어나는 애니메이션, 0초가 된 별이 별똥별처럼 떨어지는 애니메이션 |
 | `src/components/StarPanel.tsx` | 별 상세, 공감, 신고, 링크 공유 |
 | `src/components/Composer.tsx` | 별 띄우기 (200자) |
 | `src/app/admin/page.tsx`, `src/components/admin/AdminClient.tsx` | 관리자 화면(`/admin`): 로그인, 금칙어 추가·검색·수정·켜기/끄기·삭제, 변경 이력. 검색엔진에 노출하지 않음 |

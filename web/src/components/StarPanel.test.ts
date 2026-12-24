@@ -118,4 +118,41 @@ describe("별 패널", () => {
     // 이야기 칸이 겹치면 칸마다 이야기를 다시 불러와서 요청도 늘어났어요.
     expect(api.listReplies.mock.calls.length).toBeLessThanOrEqual(2);
   });
+
+  it("다른 사람 덕분에 수명이 늘면 남은 시간을 따라가고, 떨어지면 작별 인사로 바뀐다", async () => {
+    const { default: StarPanel } = await import("./StarPanel");
+    const mortal = (ttl: number, fetchedAt: number): LiveStar => ({
+      ...star(2),
+      status: "active",
+      ttl_seconds: ttl,
+      fetchedAt,
+    });
+    const now = Date.now();
+    api.getStar.mockResolvedValueOnce(mortal(0, now));
+    const render = (initial?: LiveStar) =>
+      createElement(StarPanel, {
+        starId: "post_sys",
+        initial,
+        onClose: () => {},
+        onChange: () => {},
+      });
+
+    await act(async () => root.render(render(mortal(0, now))));
+    await flush();
+    // 0초여도 우주에 아직 있으면 떨어졌다고 하지 않습니다.
+    expect(host.textContent).toContain("곧 사라져요");
+    expect(host.textContent).not.toContain("떨어졌어요");
+
+    await act(async () => root.render(render(mortal(300, Date.now() + 1000))));
+    await flush();
+    expect(host.textContent).toMatch(/[45]분/);
+
+    await act(async () => root.render(render(mortal(0, Date.now() + 2000))));
+    await act(async () => root.render(render(undefined)));
+    await flush();
+    await act(async () => void (await new Promise((r) => setTimeout(r, 3100))));
+    expect(host.textContent).toContain("별똥별이 되어 떨어졌어요. 이어진 이야기도 함께 사라졌어요.");
+    expect(host.querySelector(".actions")).toBeNull();
+    expect(host.querySelector(".stories")).toBeNull();
+  });
 });

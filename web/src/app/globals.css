@@ -85,10 +85,10 @@ button.quiet {
   left: 0;
   right: 0;
   z-index: 10;
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 1rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.6rem 1rem;
   padding: 1rem 1.25rem;
   pointer-events: none;
 }
@@ -804,9 +804,7 @@ a.button:focus-visible,
 
 @media (max-width: 640px) {
   .topbar {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0.6rem;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .topbar-actions {
@@ -1071,15 +1069,14 @@ a.button:focus-visible,
   color: #cfc3ff;
 }
 
+/* 제목줄 안의 마지막 줄이라, 안내문이 몇 줄이든 그 아래에 놓입니다. */
 .breadcrumb {
-  position: absolute;
-  z-index: 15;
-  left: 1.25rem;
-  top: 5.5rem;
+  grid-column: 1 / -1;
+  justify-self: start;
   display: flex;
   align-items: center;
   gap: 0.35rem;
-  max-width: calc(100vw - 2.5rem);
+  max-width: 100%;
   font-size: 0.85rem;
   color: var(--muted);
 }

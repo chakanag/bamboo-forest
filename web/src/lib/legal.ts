@@ -7,7 +7,7 @@
  */
 
 export const PRIVACY_OFFICER = {
-  name: "김보성",
+  name: "SalStar 개인정보 담당",
   email: "salstar.admin@gmail.com",
 };
 

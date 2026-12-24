@@ -190,7 +190,7 @@ export default function PrivacyPage() {
 
       <h2>제9조 개인정보 보호책임자</h2>
       <ul>
-        <li>이름: {PRIVACY_OFFICER.name}</li>
+        <li>담당: {PRIVACY_OFFICER.name}</li>
         <li>
           연락처(이메일): <a href={`mailto:${PRIVACY_OFFICER.email}`}>{PRIVACY_OFFICER.email}</a>
         </li>

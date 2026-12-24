@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 임시 아이콘: 꼬리 달린 살별(혜성). 출시 전에 정식 아이콘으로 바꿉니다. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#55FFE08A" android:pathData="M30,78 L62,46 L66,50 L34,82 Z" />
+    <path android:fillColor="#99FFE08A" android:pathData="M40,76 L62,54 L64,56 L42,78 Z" />
+    <path android:fillColor="#FFFFE08A" android:pathData="M66,42 m-10,0 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M66,42 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+</vector>

@@ -48,7 +48,7 @@ from app.schemas.system import (
     ReplyResponse,
     StarAfterReply,
 )
-from app.services import events, metrics
+from app.services import block_store, events, metrics
 from app.services import star_systems as ss
 from app.services.blocklist_store import BlocklistStore
 from app.services.lifecycle import migrate_promoted, star_to_post
@@ -114,6 +114,7 @@ async def _publish_permanent(
 )
 async def list_replies(
     post_id: str = Path(..., pattern=ID_PATTERN),
+    anon_id: Optional[str] = Depends(optional_anon),
     redis_client: redis.Redis = Depends(get_redis),
     store: StarStore = Depends(get_star_store),
 ):
@@ -133,11 +134,16 @@ async def list_replies(
         status_value = star.get("status", PostStatus.PERMANENT.value)
     if status_value == PostStatus.BLINDED.value:
         replies = []
+    # 행성계인지는 모두에게 같게, 보이는 이야기에서는 내가 차단한 사람의 것을 뺍니다.
+    planets = len(replies)
+    blocked = await block_store.blocked_authors(redis_client, anon_id)
+    if blocked:
+        replies = [r for r in replies if r.get("author_id") not in blocked]
     return ReplyListResponse(
         star_id=post_id,
         replies=[ReplyResponse(**ss.to_reply_response(r)) for r in replies],
         total=len(replies),
-        is_system=ss.is_system(len(replies)),
+        is_system=ss.is_system(planets),
         system_min_planets=settings.system_min_planets,
     )
 

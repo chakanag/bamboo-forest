@@ -7,7 +7,7 @@ SalStar (Korean name 살별, a native word for comet; formerly 대나무숲 / An
 - **Backend**: Python FastAPI (async)
 - **Hot Data**: Redis (TTL, rankings, view counts)
 - **Cold Data**: Supabase (PostgreSQL for permanent storage, auth, vector search)
-- **Frontend**: Web first (planned); native iOS/Android later. The old Flutter app is archived at git tag `archive/flutter-app` and is no longer in main.
+- **Frontend**: Web (Next.js, `web/`), native Android (Kotlin + Compose, `apps/android/`) and iOS (SwiftUI, `apps/ios/`). See `apps/README.md`. The old Flutter app is archived (commit 747047e) and is no longer in main.
 - **AI/ML**: OpenAI API (categorization, sentiment analysis)
 - **Infra**: Docker & Docker Compose
 

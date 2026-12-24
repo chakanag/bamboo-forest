@@ -352,6 +352,66 @@
         "title": "BetaInfo",
         "type": "object"
       },
+      "BlockClearResponse": {
+        "properties": {
+          "cleared": {
+            "title": "Cleared",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cleared"
+        ],
+        "title": "BlockClearResponse",
+        "type": "object"
+      },
+      "BlockResponse": {
+        "properties": {
+          "already_blocked": {
+            "default": false,
+            "title": "Already Blocked",
+            "type": "boolean"
+          },
+          "blocked_count": {
+            "title": "Blocked Count",
+            "type": "integer"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "blocked_count"
+        ],
+        "title": "BlockResponse",
+        "type": "object"
+      },
+      "BlockSummary": {
+        "properties": {
+          "blocked_count": {
+            "title": "Blocked Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "blocked_count"
+        ],
+        "title": "BlockSummary",
+        "type": "object"
+      },
       "BlockedWord": {
         "properties": {
           "active": {
@@ -4436,6 +4496,58 @@
         ]
       }
     },
+    "/api/v1/blocks": {
+      "delete": {
+        "description": "차단을 모두 풉니다.",
+        "operationId": "clear_blocks_api_v1_blocks_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockClearResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Clear Blocks",
+        "tags": [
+          "blocks"
+        ]
+      },
+      "get": {
+        "description": "차단한 사람 수",
+        "operationId": "get_blocks_api_v1_blocks_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Blocks",
+        "tags": [
+          "blocks"
+        ]
+      }
+    },
     "/api/v1/cosmos": {
       "get": {
         "description": "우주 전체의 선(행성계 사이)과 은하. 토큰 없이 읽습니다.",
@@ -4566,7 +4678,7 @@
     },
     "/api/v1/posts/": {
       "get": {
-        "description": "살아 있는 별 목록 (최신순)",
+        "description": "살아 있는 별 목록 (최신순). 토큰이 있으면 차단한 사람의 별은 뺍니다.",
         "operationId": "get_posts_api_v1_posts__get",
         "parameters": [
           {
@@ -4614,6 +4726,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Get Posts",
         "tags": [
           "posts"
@@ -4687,7 +4804,7 @@
     },
     "/api/v1/posts/permanent": {
       "get": {
-        "description": "영원히 남는 별 목록 (별자리, 최근 승격순)",
+        "description": "영원히 남는 별 목록 (별자리, 최근 승격순). 토큰이 있으면 차단한 사람의 별은 뺍니다.",
         "operationId": "get_permanent_posts_api_v1_posts_permanent_get",
         "parameters": [
           {
@@ -4735,6 +4852,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Get Permanent Posts",
         "tags": [
           "posts"
@@ -4743,7 +4865,7 @@
     },
     "/api/v1/posts/ranking/{rank_type}": {
       "get": {
-        "description": "살아 있는 별의 조회수·공감수 랭킹",
+        "description": "살아 있는 별의 조회수·공감수 랭킹. 토큰이 있으면 차단한 사람의 별은 뺍니다.",
         "operationId": "get_ranking_api_v1_posts_ranking__rank_type__get",
         "parameters": [
           {
@@ -4797,6 +4919,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Get Ranking",
         "tags": [
           "posts"
@@ -4848,6 +4975,60 @@
         "summary": "Get Post",
         "tags": [
           "posts"
+        ]
+      }
+    },
+    "/api/v1/posts/{post_id}/block": {
+      "post": {
+        "description": "이 별을 쓴 사람의 별과 이야기를 앞으로 목록·랭킹·실시간 스트림에서 보지 않습니다.",
+        "operationId": "block_author_api_v1_posts__post_id__block_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "title": "Post Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "내 별이거나 상한 초과"
+          },
+          "404": {
+            "description": "별이 없음"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Block Author",
+        "tags": [
+          "blocks"
         ]
       }
     },
@@ -5225,6 +5406,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "List Replies",
         "tags": [
           "systems"
@@ -5311,6 +5497,69 @@
         "summary": "Create Reply",
         "tags": [
           "systems"
+        ]
+      }
+    },
+    "/api/v1/posts/{post_id}/replies/{reply_id}/block": {
+      "post": {
+        "description": "이 이야기를 쓴 사람의 별과 이야기를 앞으로 보지 않습니다.",
+        "operationId": "block_reply_author_api_v1_posts__post_id__replies__reply_id__block_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "title": "Post Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "reply_id",
+            "required": true,
+            "schema": {
+              "title": "Reply Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "내 이야기거나 상한 초과"
+          },
+          "404": {
+            "description": "이야기가 없음"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Block Reply Author",
+        "tags": [
+          "blocks"
         ]
       }
     },
@@ -5504,6 +5753,11 @@
             "description": "동시 구독 수 상한"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Stream Stars",
         "tags": [
           "stream"

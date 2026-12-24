@@ -1,0 +1,6 @@
+SalStar.xcodeproj/
+SalStar/Info.plist
+SalStar/SalStar.entitlements
+.build/
+DerivedData/
+*.xcuserstate

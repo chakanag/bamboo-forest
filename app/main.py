@@ -17,6 +17,7 @@ from app.api.endpoints.account import me_router, router as account_router
 from app.api.endpoints.admin import router as admin_router
 from app.api.endpoints.admin_beta import router as admin_beta_router
 from app.api.endpoints.auth import router as auth_router
+from app.api.endpoints.blocks import router as blocks_router
 from app.api.endpoints.feedback import router as feedback_router
 from app.api.endpoints.posts import router as posts_router
 from app.api.endpoints.systems import router as systems_router
@@ -171,6 +172,7 @@ app.include_router(stream_router)
 app.include_router(admin_router)
 app.include_router(admin_beta_router)
 app.include_router(feedback_router)
+app.include_router(blocks_router)
 
 
 # 헬스 체크 엔드포인트

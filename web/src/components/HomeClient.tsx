@@ -179,7 +179,7 @@ export default function HomeClient({ initialStarId }: Props) {
         >
           {selectedIsSystem && selected && (
             <LinksSection
-              key={selected.id}
+              key={`links:${selected.id}`}
               starId={selected.id}
               planets={selected.planets ?? 0}
               onSelect={select}

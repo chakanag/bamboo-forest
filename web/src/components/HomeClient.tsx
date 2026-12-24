@@ -91,7 +91,7 @@ export default function HomeClient({ initialStarId }: Props) {
   );
 
   return (
-    <main className="home">
+    <main className={view === "list" ? "home as-list" : "home"}>
       <header className="topbar">
         <div>
           <h1>

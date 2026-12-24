@@ -12,7 +12,7 @@
 """
 
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Literal, Optional
 
 import redis.asyncio as redis
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response, status
@@ -26,6 +26,7 @@ from app.schemas.admin import (
     AdminSessionInfo,
     AdminSessionResponse,
     AdminStar,
+    AdminStarListResponse,
     BlockedWord,
     BlockedWordCreate,
     BlockedWordEventListResponse,
@@ -219,6 +220,47 @@ async def list_blocked_word_history(
     return BlockedWordEventListResponse(events=events, total=total, page=page, per_page=per_page)
 
 
+def _permanent_admin_star(star: dict) -> AdminStar:
+    return AdminStar(
+        id=star["id"],
+        content=star.get("content", ""),
+        created_at=star["created_at"],
+        status=star.get("status", "permanent"),
+        location="permanent",
+        views=int(star.get("views", 0)),
+        recommendations=int(star.get("recommendations", 0)),
+        reports=int(star.get("reports", 0)),
+        score=int(star.get("score", 0)),
+    )
+
+
+@router.get("/stars", response_model=AdminStarListResponse)
+async def list_stars_for_admin(
+    where: Literal["live", "permanent"] = Query("live", description="live: 살아 있는 별, permanent: 영원히 남는 별"),
+    q: Optional[str] = Query(None, max_length=100, description="본문에 들어 있는 글자로 찾기"),
+    reported: bool = Query(False, description="신고가 1건 이상인 별만"),
+    page: int = Query(1, ge=1),
+    per_page: int = Query(20, ge=1, le=100),
+    _: AdminSession = Depends(require_admin),
+    redis_client: redis.Redis = Depends(get_redis),
+    store: StarStore = Depends(get_star_store),
+):
+    """
+    관리자용 별 목록 (최신순). ID를 몰라도 본문이나 신고 여부로 찾아 지울 수 있게 합니다.
+    블라인드된 별도 본문을 보여 주고, 조회수는 오르지 않습니다.
+    """
+    query = q.strip() if q and q.strip() else None
+    if where == "live":
+        posts, total = await RedisService(redis_client).list_live_for_admin(
+            page, per_page, query, reported
+        )
+        stars = [AdminStar(**post, location="live") for post in posts]
+    else:
+        records, total = await store.list_for_admin(page, per_page, query, reported)
+        stars = [_permanent_admin_star(r) for r in records]
+    return AdminStarListResponse(stars=stars, total=total, page=page, per_page=per_page)
+
+
 @router.get(
     "/stars/{post_id}",
     response_model=AdminStar,
@@ -237,17 +279,7 @@ async def get_star_for_admin(
     star = await store.get_star(post_id)
     if star is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=STAR_NOT_FOUND_DETAIL)
-    return AdminStar(
-        id=star["id"],
-        content=star.get("content", ""),
-        created_at=star["created_at"],
-        status=star.get("status", "permanent"),
-        location="permanent",
-        views=int(star.get("views", 0)),
-        recommendations=int(star.get("recommendations", 0)),
-        reports=int(star.get("reports", 0)),
-        score=int(star.get("score", 0)),
-    )
+    return _permanent_admin_star(star)
 
 
 @router.delete(

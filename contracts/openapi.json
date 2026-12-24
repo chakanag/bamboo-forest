@@ -139,6 +139,38 @@
         "title": "AdminStar",
         "type": "object"
       },
+      "AdminStarListResponse": {
+        "properties": {
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "per_page": {
+            "title": "Per Page",
+            "type": "integer"
+          },
+          "stars": {
+            "items": {
+              "$ref": "#/components/schemas/AdminStar"
+            },
+            "title": "Stars",
+            "type": "array"
+          },
+          "total": {
+            "description": "조건에 맞는 별 수 (살아 있는 별은 최근 1000개 안에서)",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "stars",
+          "total",
+          "page",
+          "per_page"
+        ],
+        "title": "AdminStarListResponse",
+        "type": "object"
+      },
       "AnonTokenRequest": {
         "description": "익명 토큰 발급 요청 (본문은 선택)\n\n서버에서 사람 확인이 켜져 있으면 Turnstile 위젯이 준 응답 토큰을 담아 보냅니다.\n클로즈드 베타(BETA_INVITE_REQUIRED)에서는 초대 코드도 담아 보냅니다.",
         "properties": {
@@ -2390,6 +2422,115 @@
           }
         },
         "summary": "Create Admin Session",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/stars": {
+      "get": {
+        "description": "관리자용 별 목록 (최신순). ID를 몰라도 본문이나 신고 여부로 찾아 지울 수 있게 합니다.\n블라인드된 별도 본문을 보여 주고, 조회수는 오르지 않습니다.",
+        "operationId": "list_stars_for_admin_api_v1_admin_stars_get",
+        "parameters": [
+          {
+            "description": "live: 살아 있는 별, permanent: 영원히 남는 별",
+            "in": "query",
+            "name": "where",
+            "required": false,
+            "schema": {
+              "default": "live",
+              "description": "live: 살아 있는 별, permanent: 영원히 남는 별",
+              "enum": [
+                "live",
+                "permanent"
+              ],
+              "title": "Where",
+              "type": "string"
+            }
+          },
+          {
+            "description": "본문에 들어 있는 글자로 찾기",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "본문에 들어 있는 글자로 찾기",
+              "title": "Q"
+            }
+          },
+          {
+            "description": "신고가 1건 이상인 별만",
+            "in": "query",
+            "name": "reported",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "신고가 1건 이상인 별만",
+              "title": "Reported",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Per Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminStarListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "List Stars For Admin",
         "tags": [
           "admin"
         ]

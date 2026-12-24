@@ -9,7 +9,7 @@ import {
   type BlockedWordEvent,
   createAdminClient,
   describeEvent,
-  starIdFromInput,
+  starRefFromInput,
 } from "@/lib/admin";
 import { API_URL, ApiError } from "@/lib/api";
 import { APP_NAME } from "@/lib/site";
@@ -287,86 +287,197 @@ const STATUS_LABEL: Record<string, string> = {
   permanent: "영원히 남는 별",
 };
 
-/** 별 하나를 ID나 링크로 찾아 확인한 뒤 지웁니다 (개인정보 노출, 권리 침해 신고 등). */
+const STAR_PER_PAGE = 20;
+type StarPlace = "live" | "permanent";
+
+/**
+ * 별 지우기: 최근 별·신고된 별 목록에서 고르거나, 본문 글자·공유 링크로 찾아 지웁니다.
+ * (개인정보 노출, 권리 침해 신고 등 신고 수를 기다릴 수 없을 때)
+ */
 function StarRemoval({ admin }: { admin: Admin }) {
+  const [where, setWhere] = useState<StarPlace>("live");
+  const [reported, setReported] = useState(false);
   const [input, setInput] = useState("");
-  const [star, setStar] = useState<AdminStar | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const [stars, setStars] = useState<AdminStar[]>([]);
+  const [total, setTotal] = useState(0);
+  const [version, setVersion] = useState(0);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // 마지막으로 다 불러온 조건. 지금 조건과 다르면 불러오는 중입니다.
+  const loadKey = JSON.stringify([where, reported, query, page, version]);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const loading = loadedKey !== loadKey;
 
-  async function find(e: FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setNotice(null);
-    setStar(null);
-    const id = starIdFromInput(input);
-    if (!id) {
-      setError("별 ID(post_…)나 별 공유 링크를 넣어 주세요.");
-      return;
-    }
-    setBusy(true);
-    try {
-      setStar(await admin.getStar(id));
-    } catch (err) {
-      setError(message(err, "별을 불러오지 못했어요."));
-    } finally {
-      setBusy(false);
-    }
-  }
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const ref = starRefFromInput(query);
+        const result = ref
+          ? { stars: [await admin.getStar(ref)], total: 1 }
+          : await admin.listStars({ where, q: query, reported, page, perPage: STAR_PER_PAGE });
+        if (cancelled) return;
+        setStars(result.stars);
+        setTotal(result.total);
+        setError(null);
+      } catch (err) {
+        if (cancelled) return;
+        setStars([]);
+        setTotal(0);
+        setError(message(err, "별을 불러오지 못했어요."));
+      }
+      if (!cancelled) setLoadedKey(loadKey);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [admin, where, reported, query, page, version, loadKey]);
 
-  async function remove() {
-    if (!star) return;
+  async function remove(star: AdminStar) {
+    const preview = star.content.length > 40 ? `${star.content.slice(0, 40)}…` : star.content;
     const ok = window.confirm(
-      "이 별을 본문과 반응 기록까지 지울까요? 되돌릴 수 없어요.",
+      `"${preview || "(본문 없음)"}" 별을 본문과 반응 기록까지 지울까요? 되돌릴 수 없어요.`,
     );
     if (!ok) return;
-    setBusy(true);
+    setBusyId(star.id);
     setError(null);
+    setNotice(null);
     try {
       await admin.deleteStar(star.id);
-      setNotice(`${star.id}을(를) 지웠어요.`);
-      setStar(null);
-      setInput("");
+      setNotice("별을 지웠어요.");
+      setVersion((v) => v + 1);
     } catch (err) {
       setError(message(err, "지우지 못했어요."));
     } finally {
-      setBusy(false);
+      setBusyId(null);
     }
   }
+
+  const pages = Math.max(1, Math.ceil(total / STAR_PER_PAGE));
+  const searchingById = starRefFromInput(query) !== null;
 
   return (
     <section className="admin-card admin-stars">
       <h2>별 지우기</h2>
       <p className="muted admin-help">
         개인정보가 담긴 글이나 권리 침해·불법 정보 신고처럼 신고 수를 기다릴 수 없을 때 써요.
-        살아 있는 별과 영원히 남는 별 모두 본문과 반응 기록까지 지워요.
+        목록에서 고르거나, 글에 들어 있는 말이나 별 공유 링크로 찾을 수 있어요. 지우면 본문과
+        반응 기록까지 사라져요.
       </p>
-      <form className="admin-toolbar" onSubmit={find}>
+
+      <div className="admin-toolbar" role="group" aria-label="어느 별을 볼지">
+        <button
+          className={where === "live" ? "primary" : undefined}
+          aria-pressed={where === "live"}
+          onClick={() => {
+            setWhere("live");
+            setPage(1);
+          }}
+        >
+          살아 있는 별
+        </button>
+        <button
+          className={where === "permanent" ? "primary" : undefined}
+          aria-pressed={where === "permanent"}
+          onClick={() => {
+            setWhere("permanent");
+            setPage(1);
+          }}
+        >
+          영원히 남는 별
+        </button>
+        <label>
+          <input
+            type="checkbox"
+            checked={reported}
+            onChange={(e) => {
+              setReported(e.target.checked);
+              setPage(1);
+            }}
+          />{" "}
+          신고된 별만
+        </label>
+      </div>
+
+      <form
+        className="admin-toolbar"
+        onSubmit={(e: FormEvent) => {
+          e.preventDefault();
+          setNotice(null);
+          setPage(1);
+          setQuery(input.trim());
+        }}
+      >
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="별 ID 또는 공유 링크"
-          aria-label="별 ID 또는 공유 링크"
+          placeholder="글에 들어 있는 말 또는 별 공유 링크"
+          aria-label="글에 들어 있는 말 또는 별 공유 링크"
           maxLength={300}
         />
-        <button type="submit" disabled={busy || !input.trim()}>
-          찾기
-        </button>
+        <button type="submit">찾기</button>
+        {query && (
+          <button
+            type="button"
+            className="quiet"
+            onClick={() => {
+              setInput("");
+              setQuery("");
+              setPage(1);
+            }}
+          >
+            지우고 전체 보기
+          </button>
+        )}
       </form>
+
       {error && <p className="notice error" role="alert">{error}</p>}
       {notice && <p className="notice" role="status">{notice}</p>}
-      {star && (
-        <div className="admin-star">
-          <p className="admin-star-content">{star.content || "(본문 없음)"}</p>
-          <p className="muted admin-meta">
-            {STATUS_LABEL[star.status] ?? star.status} · {formatTime(star.created_at)} · 공감{" "}
-            {star.recommendations} · 신고 {star.reports}
-          </p>
-          <button className="danger" onClick={remove} disabled={busy}>
-            이 별 지우기
+      {loading ? (
+        <p className="muted">불러오는 중…</p>
+      ) : stars.length === 0 ? (
+        !error && <p className="muted">조건에 맞는 별이 없어요.</p>
+      ) : (
+        <ul className="admin-words admin-star-list">
+          {stars.map((star) => (
+            <li key={star.id}>
+              <p className="admin-star-content">{star.content || "(본문 없음)"}</p>
+              <p className="muted admin-meta">
+                {STATUS_LABEL[star.status] ?? star.status} · {formatTime(star.created_at)} · 공감{" "}
+                {star.recommendations} · 신고 {star.reports}
+              </p>
+              <div className="admin-row-actions">
+                <button
+                  className="danger"
+                  onClick={() => remove(star)}
+                  disabled={busyId !== null}
+                >
+                  {busyId === star.id ? "지우는 중…" : "지우기"}
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {!searchingById && total > STAR_PER_PAGE && (
+        <div className="admin-pager">
+          <span className="muted">
+            {total}개 · {page}/{pages}쪽
+          </span>
+          <button disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+            이전
+          </button>
+          <button disabled={page >= pages} onClick={() => setPage((p) => p + 1)}>
+            다음
           </button>
         </div>
+      )}
+      {where === "live" && !searchingById && (
+        <p className="muted admin-help">살아 있는 별은 최근 1,000개 안에서 찾아요.</p>
       )}
     </section>
   );

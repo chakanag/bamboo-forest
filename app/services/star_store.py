@@ -67,6 +67,12 @@ class StarStore(Protocol):
         """별과 반응 기록을 지웁니다(관리자 삭제). 있었으면 True."""
         ...
 
+    async def list_for_admin(
+        self, page: int, per_page: int, query: Optional[str], reported_only: bool
+    ) -> tuple[list[dict], int]:
+        """관리자용 목록: 블라인드된 별도 포함, 최근 승격순. query는 본문에 들어 있는 글자."""
+        ...
+
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -158,6 +164,32 @@ class SqliteStarStore:
 
     async def delete_star(self, star_id: str) -> bool:
         return await asyncio.to_thread(self._delete_sync, star_id)
+
+    def _admin_list_sync(
+        self, page: int, per_page: int, query: Optional[str], reported_only: bool
+    ) -> tuple[list[dict], int]:
+        where, params = [], []
+        if query:
+            escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            where.append("content LIKE ? ESCAPE '\\'")
+            params.append(f"%{escaped}%")
+        if reported_only:
+            where.append("reports > 0")
+        clause = f"WHERE {' AND '.join(where)}" if where else ""
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT * FROM stars {clause} ORDER BY promoted_at DESC, id DESC LIMIT ? OFFSET ?",
+                (*params, per_page, (page - 1) * per_page),
+            ).fetchall()
+            total = self._conn.execute(f"SELECT COUNT(*) FROM stars {clause}", params).fetchone()[0]
+        return [self._row_to_star(r) for r in rows], total
+
+    async def list_for_admin(
+        self, page: int, per_page: int, query: Optional[str], reported_only: bool
+    ) -> tuple[list[dict], int]:
+        return await asyncio.to_thread(
+            self._admin_list_sync, page, per_page, query, reported_only
+        )
 
     def _list_sync(self, page: int, per_page: int) -> tuple[list[dict], int]:
         offset = (page - 1) * per_page
@@ -280,6 +312,31 @@ class SupabaseStarStore:
 
     async def delete_star(self, star_id: str) -> bool:
         return await asyncio.to_thread(self._delete_sync, star_id)
+
+    def _admin_list_sync(
+        self, page: int, per_page: int, query: Optional[str], reported_only: bool
+    ) -> tuple[list[dict], int]:
+        offset = (page - 1) * per_page
+        req = self._client.table("stars").select("*", count="exact")
+        if query:
+            escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            req = req.ilike("content", f"%{escaped}%")
+        if reported_only:
+            req = req.gt("reports", 0)
+        res = (
+            req.order("promoted_at", desc=True)
+            .order("id", desc=True)
+            .range(offset, offset + per_page - 1)
+            .execute()
+        )
+        return [self._normalize(r) for r in res.data or []], res.count or 0
+
+    async def list_for_admin(
+        self, page: int, per_page: int, query: Optional[str], reported_only: bool
+    ) -> tuple[list[dict], int]:
+        return await asyncio.to_thread(
+            self._admin_list_sync, page, per_page, query, reported_only
+        )
 
     def _list_sync(self, page: int, per_page: int) -> tuple[list[dict], int]:
         offset = (page - 1) * per_page

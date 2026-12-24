@@ -131,3 +131,10 @@ class AdminStar(BaseModel):
     reports: int = 0
     score: int = 0
     ttl_seconds: int = Field(0, description="남은 수명 (초), 영원히 남는 별은 0")
+
+
+class AdminStarListResponse(BaseModel):
+    stars: list[AdminStar]
+    total: int = Field(..., description="조건에 맞는 별 수 (살아 있는 별은 최근 1000개 안에서)")
+    page: int
+    per_page: int

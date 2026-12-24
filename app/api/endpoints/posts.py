@@ -37,6 +37,7 @@ from app.schemas.post import (
 from app.services import events
 from app.services import ip_quota
 from app.services import metrics
+from app.services import star_systems
 from app.services import redis_service as rs
 from app.services.ai_service import AIService
 from app.services.blocklist_store import BlocklistStore
@@ -406,6 +407,12 @@ async def recommend_post(
         raise _server_error("게시글 추천에 실패했습니다.")
 
 
+async def _drop_links(redis_client: redis.Redis, post_id: str) -> None:
+    """가려진 별에 걸린 행성계 사이의 선을 지웁니다."""
+    if await star_systems.remove_links_of(redis_client, post_id):
+        await events.publish(redis_client, events.COSMOS_UPDATED, {})
+
+
 def _report_message(newly_blinded: bool, duplicate: bool) -> str:
     if duplicate:
         return "이미 신고한 별이에요."
@@ -443,6 +450,7 @@ async def report_post(
             duplicate = outcome.code == rs.DUPLICATE
             if outcome.newly_blinded:
                 await events.publish(redis_client, events.STAR_BLINDED, {"id": post_id})
+                await _drop_links(redis_client, post_id)
             elif not duplicate:
                 await events.publish(
                     redis_client, events.STAR_UPDATED, {"id": post_id, "reports": outcome.reports}
@@ -465,6 +473,7 @@ async def report_post(
         if stored.newly_blinded:
             logger.warning(f"영원히 남는 별 블라인드됨: {post_id}")
             await events.publish(redis_client, events.STAR_BLINDED, {"id": post_id})
+            await _drop_links(redis_client, post_id)
         elif not stored.duplicate:
             await events.publish(
                 redis_client, events.STAR_UPDATED, {"id": post_id, "reports": stored.reports}

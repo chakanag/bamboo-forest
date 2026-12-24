@@ -72,6 +72,11 @@ class PostResponse(BaseModel):
         default=0.0, description="밝기 0~1 (영구 기준 점수 대비, 영원히 남는 별은 1)", ge=0, le=1
     )
     status: PostStatus = Field(default=PostStatus.ACTIVE, description="게시글 상태")
+    planets: int = Field(
+        default=0,
+        description="이 별에 이어 쓴 이야기(행성) 수. system_min_planets 이상이면 행성계",
+        ge=0,
+    )
 
     class Config:
         json_schema_extra = {
@@ -89,6 +94,7 @@ class PostResponse(BaseModel):
                 "score": 67,
                 "brightness": 0.67,
                 "status": "active",
+                "planets": 2,
             }
         }
 

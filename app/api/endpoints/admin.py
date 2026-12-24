@@ -3,6 +3,8 @@
 
 - POST /api/v1/admin/session: 관리자 비밀번호로 로그인해 세션 토큰을 받습니다.
 - 금칙어 목록·추가·수정·삭제와 변경 이력은 관리자 세션 토큰이 필요합니다.
+- GET /api/v1/admin/stars/{id}/replies, DELETE /api/v1/admin/stars/{id}/replies/{reply_id}:
+  별에 이어 쓴 이야기(행성)를 확인하고 하나씩 지웁니다. 가려진 이야기도 본문을 보여 줍니다.
 - GET/DELETE /api/v1/admin/stars/{id}: 별 하나를 확인하고 지웁니다. 개인정보가 담긴 글,
   권리 침해 신고, 불법 정보처럼 신고 수를 기다릴 수 없을 때 씁니다. 살아 있는 별과
   영원히 남는 별 모두 본문과 반응 기록까지 지웁니다(되돌릴 수 없음).
@@ -33,7 +35,9 @@ from app.schemas.admin import (
     BlockedWordListResponse,
     BlockedWordUpdate,
 )
+from app.schemas.system import AdminReply
 from app.services import events
+from app.services import star_systems
 from app.services.blocklist_store import BlocklistStore, DuplicateWordError
 from app.services.moderation import Moderator, bump_blocklist_version, get_moderator, normalize
 from app.services.rate_limit import Rule, enforce
@@ -299,5 +303,80 @@ async def delete_star(
     if not (removed_live or removed_permanent):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=STAR_NOT_FOUND_DETAIL)
     await events.publish(redis_client, events.STAR_FADED, {"id": post_id})
+    if await star_systems.remove_links_of(redis_client, post_id):
+        await events.publish(redis_client, events.COSMOS_UPDATED, {})
     logger.info(f"관리자 별 삭제 {post_id} ({admin.name})")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+REPLY_NOT_FOUND_DETAIL = "이야기를 찾을 수 없어요. 이미 사라졌거나 지워졌을 수 있어요."
+
+
+@router.get(
+    "/stars/{post_id}/replies",
+    response_model=list[AdminReply],
+    responses={404: {"description": "별이 없음"}},
+)
+async def list_replies_for_admin(
+    post_id: str = Path(..., pattern=STAR_ID_PATTERN),
+    _: AdminSession = Depends(require_admin),
+    redis_client: redis.Redis = Depends(get_redis),
+    store: StarStore = Depends(get_star_store),
+):
+    """별에 이어 쓴 이야기 (가려진 이야기도 본문을 보여 줍니다)"""
+    post = await RedisService(redis_client).get_post(post_id)
+    if post is not None and post["status"] != "permanent":
+        replies = await star_systems.list_live_replies(redis_client, post_id)
+        location = "live"
+    else:
+        if await store.get_star(post_id) is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=STAR_NOT_FOUND_DETAIL
+            )
+        replies = await store.list_replies(post_id)
+        location = "permanent"
+    return [
+        AdminReply(
+            id=r["id"],
+            star_id=post_id,
+            content=r.get("content", ""),
+            created_at=r["created_at"],
+            recommendations=int(r.get("recommendations") or 0),
+            reports=int(r.get("reports") or 0),
+            status=r.get("status") or "active",
+            location=location,
+        )
+        for r in replies
+    ]
+
+
+@router.delete(
+    "/stars/{post_id}/replies/{reply_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={404: {"description": "없음 (사라졌거나 이미 지워짐)"}},
+)
+async def delete_reply(
+    post_id: str = Path(..., pattern=STAR_ID_PATTERN),
+    reply_id: str = Path(..., pattern=STAR_ID_PATTERN),
+    admin: AdminSession = Depends(require_admin),
+    redis_client: redis.Redis = Depends(get_redis),
+    store: StarStore = Depends(get_star_store),
+):
+    """이야기 하나 지우기 (되돌릴 수 없음). 부모 별의 이야기 수도 줄어듭니다."""
+    removed = await star_systems.delete_live_reply(redis_client, post_id, reply_id)
+    if not removed:
+        removed = await store.delete_reply(post_id, reply_id)
+    if not removed:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=REPLY_NOT_FOUND_DETAIL)
+    await events.publish(
+        redis_client, events.REPLY_BLINDED, {"id": reply_id, "star_id": post_id}
+    )
+    star = await star_systems.find_star(RedisService(redis_client), store, post_id)
+    if star is not None:
+        await events.publish(
+            redis_client, events.STAR_UPDATED, {"id": post_id, "planets": star["planets"]}
+        )
+        if not star_systems.is_system(int(star["planets"])):
+            await events.publish(redis_client, events.COSMOS_UPDATED, {})
+    logger.info(f"관리자 이야기 삭제 {post_id}/{reply_id} ({admin.name})")
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -27,6 +27,7 @@ function makeStar(over: Partial<Star> = {}): Star {
     score: 0,
     brightness: 0,
     status: "active",
+    planets: 0,
     ...over,
   };
 }

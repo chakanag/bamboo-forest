@@ -4,10 +4,13 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { getApi } from "@/lib/api";
+import { galaxyIndex, galaxyLabel, isSystem } from "@/lib/cosmos";
 import { APP_NAME, APP_NAME_KO, APP_TAGLINE } from "@/lib/site";
 import type { CreatedStar, SupportNotice } from "@/lib/types";
 import { useStars } from "@/lib/useStars";
 import Composer from "./Composer";
+import GalaxyPanel from "./GalaxyPanel";
+import LinksSection from "./LinksSection";
 import SiteFooter from "./SiteFooter";
 import StarList from "./StarList";
 import StarPanel from "./StarPanel";
@@ -19,8 +22,9 @@ interface Props {
 }
 
 export default function HomeClient({ initialStarId }: Props) {
-  const { stars, error, loading, upsert } = useStars();
+  const { stars, cosmos, error, loading, upsert, patch, refreshCosmos } = useStars();
   const [selectedId, setSelectedId] = useState<string | null>(initialStarId ?? null);
+  const [galaxyId, setGalaxyId] = useState<string | null>(null);
   const [view, setView] = useState<"universe" | "list">("universe");
   const [composing, setComposing] = useState(false);
   const [support, setSupport] = useState<SupportNotice | null>(null);
@@ -43,6 +47,7 @@ export default function HomeClient({ initialStarId }: Props) {
 
   const select = useCallback((id: string | null) => {
     setSelectedId(id);
+    if (id === null) setGalaxyId(null);
     // 주소창도 별 링크로 바꿔서 그대로 공유할 수 있게 합니다.
     window.history.replaceState(null, "", id ? `/star/${encodeURIComponent(id)}` : "/");
   }, []);
@@ -59,6 +64,30 @@ export default function HomeClient({ initialStarId }: Props) {
 
   const alive = stars.filter((s) => s.status !== "permanent").length;
   const permanent = stars.length - alive;
+  const minPlanets = cosmos.system_min_planets;
+  const systems = stars.filter((s) => isSystem(s, minPlanets)).length;
+
+  // 단계: 우주 → 은하 → 행성계. 고른 별이 은하에 속하면 그 은하도 함께 보여 줍니다.
+  const galaxies = galaxyIndex(cosmos);
+  const selected = selectedId ? stars.find((s) => s.id === selectedId) : undefined;
+  const selectedGalaxy =
+    (selectedId ? galaxies.get(selectedId) : undefined) ??
+    (galaxyId ? cosmos.galaxies.find((g) => g.id === galaxyId) : undefined);
+  const selectedIsSystem = !!selected && isSystem(selected, minPlanets);
+  const zoomTarget = selectedIsSystem
+    ? selectedId
+    : selectedGalaxy && !selectedId
+      ? `galaxy:${selectedGalaxy.id}`
+      : null;
+
+  const openGalaxy = useCallback(
+    (id: string) => {
+      setGalaxyId(id);
+      setSelectedId(null);
+      window.history.replaceState(null, "", "/");
+    },
+    [],
+  );
 
   return (
     <main className="home">
@@ -88,8 +117,39 @@ export default function HomeClient({ initialStarId }: Props) {
         </div>
       </header>
 
+      {view === "universe" && (selectedGalaxy || selectedIsSystem) && (
+        <nav className="breadcrumb" aria-label="우주 안의 위치">
+          <button onClick={() => select(null)}>우주</button>
+          {selectedGalaxy && (
+            <>
+              <span aria-hidden="true">›</span>
+              <button
+                onClick={() => openGalaxy(selectedGalaxy.id)}
+                aria-current={!selectedId ? "page" : undefined}
+              >
+                {galaxyLabel(selectedGalaxy, stars)}
+              </button>
+            </>
+          )}
+          {selectedIsSystem && (
+            <>
+              <span aria-hidden="true">›</span>
+              <span aria-current="page">행성계</span>
+            </>
+          )}
+        </nav>
+      )}
+
       {view === "universe" ? (
-        <Universe stars={stars} selectedId={selectedId} focusId={initialStarId} onSelect={select} />
+        <Universe
+          stars={stars}
+          cosmos={cosmos}
+          selectedId={selectedId}
+          focusId={initialStarId}
+          zoomTarget={zoomTarget}
+          onSelect={select}
+          onSelectGalaxy={openGalaxy}
+        />
       ) : (
         <StarList stars={stars} onSelect={select} />
       )}
@@ -99,7 +159,9 @@ export default function HomeClient({ initialStarId }: Props) {
           ? error
           : loading
             ? "별을 찾는 중…"
-            : `떠 있는 별 ${alive}개 · 영원히 남은 별 ${permanent}개`}
+            : `떠 있는 별 ${alive}개 · 영원히 남은 별 ${permanent}개` +
+              (systems > 0 ? ` · 행성계 ${systems}개` : "") +
+              (cosmos.galaxies.length > 0 ? ` · 은하 ${cosmos.galaxies.length}개` : "")}
         <SiteFooter />
       </footer>
 
@@ -107,9 +169,32 @@ export default function HomeClient({ initialStarId }: Props) {
         <StarPanel
           key={selectedId}
           starId={selectedId}
-          initial={stars.find((s) => s.id === selectedId)}
+          initial={selected}
+          minPlanets={minPlanets}
+          galaxyName={selectedGalaxy ? galaxyLabel(selectedGalaxy, stars) : null}
           onClose={() => select(null)}
           onChange={upsert}
+          onPatch={patch}
+          onSupport={setSupport}
+        >
+          {selectedIsSystem && selected && (
+            <LinksSection
+              key={selected.id}
+              starId={selected.id}
+              planets={selected.planets ?? 0}
+              onSelect={select}
+              onCosmosChanged={refreshCosmos}
+            />
+          )}
+        </StarPanel>
+      )}
+
+      {!selectedId && selectedGalaxy && (
+        <GalaxyPanel
+          galaxy={selectedGalaxy}
+          stars={stars}
+          onSelect={select}
+          onClose={() => setGalaxyId(null)}
         />
       )}
 

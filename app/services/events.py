@@ -18,6 +18,9 @@
 - star.permanent  영원히 남는 별이 됨. data는 별 전체
 - star.blinded    신고로 가려짐. data는 {"id"}
 - star.faded      수명이 다해 사라짐. data는 {"id"}
+- reply.born      별에 이야기(행성)가 이어짐. data는 이야기 전체 (ReplyResponse, star_id 포함)
+- reply.blinded   이야기가 신고로 가려짐. data는 {"id", "star_id"}
+- cosmos.updated  행성계 사이의 선이나 은하가 바뀜. data는 {}. GET /api/v1/cosmos를 다시 읽습니다.
 - resync          놓친 이벤트가 있을 수 있음. 클라이언트는 목록을 다시 불러옵니다.
 - ready           연결 직후 한 번. 이 시점 뒤의 변화부터 받습니다.
 
@@ -39,9 +42,22 @@ STAR_UPDATED = "star.updated"
 STAR_PERMANENT = "star.permanent"
 STAR_BLINDED = "star.blinded"
 STAR_FADED = "star.faded"
+REPLY_BORN = "reply.born"
+REPLY_BLINDED = "reply.blinded"
+COSMOS_UPDATED = "cosmos.updated"
 RESYNC = "resync"
 
-EVENT_TYPES = (STAR_BORN, STAR_UPDATED, STAR_PERMANENT, STAR_BLINDED, STAR_FADED, RESYNC)
+EVENT_TYPES = (
+    STAR_BORN,
+    STAR_UPDATED,
+    STAR_PERMANENT,
+    STAR_BLINDED,
+    STAR_FADED,
+    REPLY_BORN,
+    REPLY_BLINDED,
+    COSMOS_UPDATED,
+    RESYNC,
+)
 
 Event = dict[str, Any]
 

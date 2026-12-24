@@ -5,18 +5,39 @@ import { useEffect, useState } from "react";
 import { ApiError, getApi } from "@/lib/api";
 import { starUrl } from "@/lib/site";
 import { formatRemaining, remainingSeconds } from "@/lib/stars";
-import type { LiveStar, Star } from "@/lib/types";
+import { DEFAULT_SYSTEM_MIN_PLANETS, isSystem } from "@/lib/cosmos";
+import type { LiveStar, Star, SupportNotice } from "@/lib/types";
 import { useNow } from "@/lib/useNow";
+import StoriesSection from "./StoriesSection";
 
 interface Props {
   starId: string;
   initial?: LiveStar;
+  /** 행성계가 되는 이야기 수 */
+  minPlanets?: number;
+  /** 은하에 속한 행성계면 은하 이름 */
+  galaxyName?: string | null;
   onClose(): void;
   onChange(star: Star): void;
+  /** 별의 일부 값만 바뀌었을 때 (이야기 수 등) */
+  onPatch?(id: string, changes: Partial<Star>): void;
+  onSupport?(notice: SupportNotice): void;
+  /** 행성계 아래에 붙일 내용 (행성계 잇기 등) */
+  children?: React.ReactNode;
 }
 
 /** 별 하나의 자세한 모습과 공감·신고·공유 */
-export default function StarPanel({ starId, initial, onClose, onChange }: Props) {
+export default function StarPanel({
+  starId,
+  initial,
+  minPlanets = DEFAULT_SYSTEM_MIN_PLANETS,
+  galaxyName = null,
+  onClose,
+  onChange,
+  onPatch,
+  onSupport,
+  children,
+}: Props) {
   const [star, setStar] = useState<LiveStar | null>(initial ?? null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -104,7 +125,23 @@ export default function StarPanel({ starId, initial, onClose, onChange }: Props)
     }
   }
 
+  function patchStar(changes: Partial<Star>) {
+    setStar((prev) =>
+      prev
+        ? {
+            ...prev,
+            ...changes,
+            fetchedAt: changes.ttl_seconds !== undefined ? Date.now() : prev.fetchedAt,
+          }
+        : prev,
+    );
+    onPatch?.(starId, changes);
+  }
+
   const left = star ? remainingSeconds(star, now) : 0;
+  // 다른 사람이 이야기를 이어 써서 목록(실시간 이벤트)의 이야기 수가 바뀌면 그 값을 씁니다.
+  const shown: LiveStar | null =
+    star && initial?.planets !== undefined ? { ...star, planets: initial.planets } : star;
   const permanent = star?.status === "permanent";
   const blinded = star?.status === "blinded";
 
@@ -121,6 +158,8 @@ export default function StarPanel({ starId, initial, onClose, onChange }: Props)
         <>
           <p className="panel-kind">
             {permanent ? "영원히 남는 별" : blinded ? "가려진 별" : "떠 있는 별"}
+            {shown && isSystem(shown, minPlanets) && <span className="kind-badge">행성계</span>}
+            {galaxyName && <span className="kind-badge galaxy">{galaxyName}</span>}
           </p>
           <p className="panel-content">
             {blinded ? "신고가 많이 모여 가려진 별이에요." : star.content}
@@ -175,6 +214,18 @@ export default function StarPanel({ starId, initial, onClose, onChange }: Props)
               {notice}
             </p>
           )}
+
+          {(permanent || left > 0 || blinded) && (
+            <StoriesSection
+              key={star.id}
+              star={shown ?? star}
+              minPlanets={minPlanets}
+              onStarChange={patchStar}
+              onSupport={(n) => onSupport?.(n)}
+            />
+          )}
+
+          {children}
         </>
       )}
     </aside>

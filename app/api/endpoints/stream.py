@@ -19,7 +19,9 @@ settings = get_settings()
 
 _EVENTS_DOC = (
     "Server-Sent Events. 이벤트: ready, star.born(별 전체), star.updated(id와 바뀐 필드), "
-    "star.permanent(별 전체), star.blinded({id}), star.faded({id}), resync(목록 다시 불러오기). "
+    "star.permanent(별 전체), star.blinded({id}), star.faded({id}), "
+    "reply.born(이야기 전체), reply.blinded({id, star_id}), cosmos.updated({}, 선·은하 바뀜), "
+    "resync(목록 다시 불러오기). "
     "연결 유지를 위해 주석(: ping)이 주기적으로 옵니다."
 )
 

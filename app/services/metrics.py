@@ -31,6 +31,8 @@ EVENTS = (
     "views",  # 1인 1회 조회
     "recommends",  # 공감
     "reports",  # 신고
+    "replies",  # 이야기(행성) 쓰기
+    "links",  # 행성계 잇기
     "permanent",  # 영원히 남는 별이 됨
     "faded",  # 사라진 별
     "feedback",  # 의견

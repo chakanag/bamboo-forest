@@ -73,6 +73,22 @@ class Settings(BaseSettings):
     star_permanent_score: int = 100
     report_blind_threshold: int = 50
 
+    # 행성계·은하
+    # 별에 이어 쓴 이야기(행성)는 따로 수명이 없고 부모 별과 함께 살고 함께 사라집니다.
+    # 이야기를 쓰면 부모 별에 star_reply_points점, 이야기에 공감하면 star_reply_like_points점이
+    # 오릅니다. 둘 다 한 사람이 별 하나에 한 번씩만 셉니다.
+    # 이야기가 system_min_planets개 이상이면 행성계입니다. 행성계의 별지기(별을 띄운 사람과
+    # 공감을 가장 많이 받은 이야기 system_keeper_replies개를 쓴 사람)가 다른 행성계에 잇기를
+    # 요청하고, 그쪽 별지기가 받아들이면 선이 생깁니다. 선으로 이어진 행성계가
+    # galaxy_min_systems개 이상이면 은하입니다.
+    reply_max_per_star: int = 50
+    star_reply_points: int = 3
+    star_reply_like_points: int = 1
+    system_min_planets: int = 3
+    system_keeper_replies: int = 2
+    galaxy_min_systems: int = 3
+    galaxy_max_links_per_star: int = 6  # 별 하나에 걸 수 있는 선(이어진 선과 요청 중인 선)
+
     # 영원히 남는 별 저장소: sqlite(로컬 파일) 또는 supabase
     star_store_backend: Literal["sqlite", "supabase"] = "sqlite"
     star_store_sqlite_path: str = "data/stars.db"
@@ -90,6 +106,9 @@ class Settings(BaseSettings):
     rate_limit_post_per_hour: int = 30  # 익명 ID당 별 작성
     rate_limit_post_ip_per_minute: int = 10  # IP당 별 작성
     rate_limit_reaction_per_minute: int = 60  # 익명 ID당 공감·신고
+    rate_limit_reply_per_minute: int = 5  # 익명 ID당 이야기 쓰기
+    rate_limit_reply_per_hour: int = 60  # 익명 ID당 이야기 쓰기
+    rate_limit_reply_ip_per_minute: int = 15  # IP당 이야기 쓰기
 
     # 같은 네트워크(IP)에서 한 별에 반영하는 반응 수 상한 (0이면 끔)
     # 익명 토큰을 여러 개 받아 한 사람이 별을 영원히 남기거나 블라인드하지 못하게 합니다.

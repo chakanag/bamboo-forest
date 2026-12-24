@@ -64,7 +64,7 @@ from app.schemas.account import (
 )
 from app.schemas.post import PostResponse
 from app.schemas.system import ReplyResponse
-from app.services import account_erase, passkeys
+from app.services import account_erase, block_store, passkeys
 from app.services.account_store import (
     AccountSession,
     AnonIdClaimed,
@@ -247,11 +247,23 @@ async def code_signup(
 
 
 async def _sign_in(
-    accounts: SqliteAccountStore, account_id: str, anon_id: Optional[str], link_device: bool
+    accounts: SqliteAccountStore,
+    redis_client: redis.Redis,
+    account_id: str,
+    anon_id: Optional[str],
+    link_device: bool,
 ) -> SessionIssued:
     linked = False
     if link_device and anon_id:
         linked = await accounts.link_identity(account_id, anon_id)
+        if linked:
+            account = await accounts.get_account(account_id)
+            await block_store.move(
+                redis_client,
+                anon_id,
+                account["main_anon_id"],
+                await accounts.identities_with(anon_id),
+            )
     token = new_session_token()
     await accounts.create_session(account_id, hash_session_token(token))
     return SessionIssued(token=token, linked_device=linked)
@@ -288,7 +300,7 @@ async def passkey_login(
         )
     except PasskeyRejected:
         raise _passkey_failed()
-    return await _sign_in(accounts, account_id, anon_id, body.link_device)
+    return await _sign_in(accounts, redis_client, account_id, anon_id, body.link_device)
 
 
 async def _account_by_code(accounts: SqliteAccountStore, code: str) -> str:
@@ -314,7 +326,7 @@ async def code_login(
     """복구 코드로 로그인"""
     await _limit_code(redis_client, ip_hash)
     account_id = await _account_by_code(accounts, body.recovery_code)
-    return await _sign_in(accounts, account_id, anon_id, body.link_device)
+    return await _sign_in(accounts, redis_client, account_id, anon_id, body.link_device)
 
 
 # 본인 확인 ----------------------------------------------------------------

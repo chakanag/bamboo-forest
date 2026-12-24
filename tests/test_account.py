@@ -624,3 +624,65 @@ def test_file_store_survives_restart(tmp_path):
     account_id = asyncio.run(first())
     session, claimed = asyncio.run(second())
     assert session.account_id == account_id and claimed
+
+
+class TestBlocksAndAccounts:
+    """차단 목록과 계정이 만나는 곳"""
+
+    @staticmethod
+    def block(client, headers, star_id):
+        return client.post(f"/api/v1/posts/{star_id}/block", headers=headers)
+
+    @staticmethod
+    def count(client, headers):
+        return client.get("/api/v1/blocks", headers=headers).json()["blocked_count"]
+
+    def test_signup_keeps_blocks(self, client, new_user):
+        me, troll = new_user(), new_user()
+        assert self.block(client, me, write_star(client, troll)).status_code == 200
+        session, _, _ = signup(client, me)
+        assert self.count(client, session) == 1
+
+    def test_login_brings_this_devices_blocks(self, client, new_user, sync_redis):
+        phone, laptop, troll, other = new_user(), new_user(), new_user(), new_user()
+        troll_star, other_star = write_star(client, troll), write_star(client, other)
+        self.block(client, phone, troll_star)
+        self.block(client, laptop, other_star)
+        session, code, _ = signup(client, phone)
+        second = bearer(code_login(client, code, laptop).json()["token"])
+        assert self.count(client, session) == self.count(client, second) == 2
+        listed = [p["id"] for p in client.get("/api/v1/posts/", headers=second).json()["posts"]]
+        assert troll_star not in listed and other_star not in listed
+        assert not sync_redis.exists(f"blocks:{anon_of(laptop)}")
+        assert sync_redis.ttl(f"blocks:{anon_of(phone)}") > 0
+
+    def test_login_without_linking_leaves_blocks_on_device(self, client, new_user):
+        phone, laptop, troll = new_user(), new_user(), new_user()
+        self.block(client, laptop, write_star(client, troll))
+        session, code, _ = signup(client, phone)
+        assert code_login(client, code, laptop, link_device=False).status_code == 200
+        assert self.count(client, session) == 0
+        assert self.count(client, laptop) == 1
+
+    def test_my_other_device_is_never_blocked(self, client, new_user):
+        phone, laptop = new_user(), new_user()
+        laptop_star = write_star(client, laptop)
+        # 잇기 전에 서로 차단해 두었어도, 이어지면 내 별이 다시 보입니다.
+        assert self.block(client, phone, laptop_star).status_code == 200
+        session, code, _ = signup(client, phone)
+        code_login(client, code, laptop)
+        assert self.count(client, session) == 0
+        assert self.block(client, session, laptop_star).status_code == 400
+
+    @pytest.mark.parametrize("stars", ["delete", "keep"])
+    def test_leaving_clears_blocks_both_ways(self, client, new_user, sync_redis, stars):
+        me, troll, hater = new_user(), new_user(), new_user()
+        self.block(client, me, write_star(client, troll))
+        self.block(client, hater, write_star(client, me))
+        self.block(client, hater, write_star(client, troll))
+        session, _, _ = signup(client, me)
+        res = client.request("DELETE", A, params={"stars": stars}, headers=session)
+        assert res.status_code in (200, 204), res.text
+        assert not sync_redis.exists(f"blocks:{anon_of(me)}")
+        # 남의 목록에서는 내 ID만 빠지고 나머지는 그대로입니다.
+        assert sync_redis.smembers(f"blocks:{anon_of(hater)}") == {anon_of(troll)}

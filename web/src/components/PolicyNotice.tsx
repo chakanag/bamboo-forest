@@ -7,18 +7,18 @@ import { POLICY_CHANGE } from "@/lib/legal";
 
 const never = () => () => {};
 
-/** 약관·처리방침이 바뀌기 전 알림. 시행일이 되면 저절로 사라집니다. */
+/** 약관·처리방침이 바뀐 것을 알립니다. noticeUntil이 지나면 저절로 사라집니다. */
 export default function PolicyNotice() {
-  const upcoming = useSyncExternalStore(
+  const recent = useSyncExternalStore(
     never,
-    () => Date.now() < Date.parse(POLICY_CHANGE.startsAt),
+    () => Date.now() < Date.parse(POLICY_CHANGE.noticeUntil),
     () => false,
   );
-  if (!upcoming) return null;
+  if (!recent) return null;
   return (
     <p className="policy-notice">
       {POLICY_CHANGE.date}부터 <Link href="/terms">이용약관</Link>과 <Link href="/privacy">개인정보처리방침</Link>이
-      바뀌어요. {POLICY_CHANGE.summary}
+      바뀌었어요. {POLICY_CHANGE.summary}
     </p>
   );
 }

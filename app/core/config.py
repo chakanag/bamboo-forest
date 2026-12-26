@@ -196,8 +196,7 @@ class Settings(BaseSettings):
     # 선택 가입 (패스키 + 복구 코드)
     # 이름·이메일을 받지 않습니다. 계정 데이터를 두는 SQLite 파일 (별 저장소 백엔드와 상관없음)
     account_store_sqlite_path: str = "data/accounts.db"
-    # 가입을 여는 날(한국 시간, 예: 2027-01-01). 비워 두면 바로 엽니다. 약관·처리방침이 바뀌기 전에
-    # 7일 동안 알리기로 했으므로, 운영에서는 두 문서의 시행일과 맞춥니다. 로그인에는 영향이 없습니다.
+    # 가입을 여는 날(한국 시간, 예: 2027-03-01). 비워 두면 바로 엽니다. 로그인에는 영향이 없습니다.
     accounts_open_on: str = ""
     account_session_days: int = 180  # 이 기간 쓰지 않은 기기는 자동 로그아웃
     account_reauth_seconds: int = 600  # 탈퇴·패스키 바꾸기 전에 다시 확인하는 간격

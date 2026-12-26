@@ -3,8 +3,12 @@
 
 - OpenAI 키가 없거나 .env.example의 자리표시 값이면 AI 태그 달기를 부르지 않습니다 (비용 없음).
 - 키가 없어도 서버가 켜지고 글을 쓸 수 있어야 합니다.
+- 가입은 날짜를 따로 넣지 않으면 바로 열립니다.
 - 컨테이너 헬스 체크가 쓰는 /health는 Redis 없이도 바로 답합니다.
 """
+
+import re
+from pathlib import Path
 
 import pytest
 
@@ -54,3 +58,11 @@ def test_health_for_container_checks(client):
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["status"] == "healthy"
+
+
+@pytest.mark.parametrize("name", ["docker-compose.prod.yml", "deploy/env.production.example"])
+def test_signup_is_open_by_default(name):
+    """운영 기본값은 가입을 바로 여는 것입니다. 날짜는 운영자가 직접 넣을 때만 씁니다."""
+    text = (Path(__file__).parent.parent / name).read_text(encoding="utf-8")
+    values = re.findall(r"^[ ]*ACCOUNTS_OPEN_ON[:=][ ]*(.*)$", text, re.M)
+    assert values in (["${ACCOUNTS_OPEN_ON:-}"], [""])

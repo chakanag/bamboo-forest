@@ -109,7 +109,14 @@ class ModerationResult:
         return REASON_MESSAGES.get(self.reason) if self.reason else None
 
 
+def _plain(text: str) -> str:
+    """전각 숫자 같은 호환 문자를 통일하고, 눈에 보이지 않는 글자(폭 없는 공백 등)를 지웁니다."""
+    text = unicodedata.normalize("NFKC", text)
+    return "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
+
+
 def find_personal_info(text: str) -> bool:
+    text = _plain(text)
     return bool(_PHONE.search(text) or _RRN.search(text) or _EMAIL.search(text))
 
 

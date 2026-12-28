@@ -8,10 +8,11 @@ API 공통 의존성: 익명 사용자, 가입한 사용자, 관리자, 클라�
 그래서 별 쓰기·공감 같은 API는 가입했는지 알 필요가 없고, 응답에도 드러나지 않습니다.
 """
 
+import re
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, HTTPException, Path, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.account_tokens import hash_session_token, is_session_token
@@ -199,11 +200,37 @@ async def require_recent_session(
     return session
 
 
+_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def is_valid_id(value: str) -> bool:
+    """별·이야기 ID 모양인지. ID는 저장소 키에 들어가므로 정해진 글자만 받습니다."""
+    return _ID.fullmatch(value) is not None
+
+
+def _checked(value: str) -> str:
+    if not is_valid_id(value):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="게시글을 찾을 수 없습니다."
+        )
+    return value
+
+
+def star_id_param(post_id: str = Path(...)) -> str:
+    """주소의 별 ID. 모양이 다르면 없는 별과 같은 404입니다."""
+    return _checked(post_id)
+
+
+def reply_id_param(reply_id: str = Path(...)) -> str:
+    """주소의 이야기 ID"""
+    return _checked(reply_id)
+
+
 def client_ip_hash(request: Request) -> str:
     """속도 제한용 IP 해시. 원래 IP는 저장하지 않습니다."""
     ip = request.client.host if request.client else "unknown"
     if get_settings().trust_forwarded_for:
         forwarded = request.headers.get("x-forwarded-for")
         if forwarded:
-            ip = forwarded.split(",")[0].strip() or ip
+            ip = forwarded.split(",")[-1].strip() or ip
     return hash_ip(ip)

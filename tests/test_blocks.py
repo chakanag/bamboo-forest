@@ -189,8 +189,8 @@ class TestStreamFilter:
         client.post(f"/api/v1/posts/{people['troll_star']}/block", headers=people["me"])
         real_subscribe = hub.subscribe
 
-        def subscribe_then_close():
-            sub = real_subscribe()
+        def subscribe_then_close(owner=None):
+            sub = real_subscribe(owner)
             sub.offer(make_event(events.STAR_BORN, {"id": people["troll_star2"]}))
             sub.offer(make_event(events.STAR_BORN, {"id": people["other_star"]}))
             sub.offer(make_event(events.STAR_UPDATED, {"id": people["troll_star"], "views": 1}))
@@ -266,8 +266,8 @@ class TestStories:
             client.post(f"/api/v1/posts/{people['troll_star']}/block", headers=people["me"])
             real_subscribe = hub.subscribe
 
-            def subscribe_then_close():
-                sub = real_subscribe()
+            def subscribe_then_close(owner=None):
+                sub = real_subscribe(owner)
                 sub.offer(make_event(events.REPLY_BORN, {"id": reply_id, "star_id": star_id}))
                 sub.offer(make_event(events.REPLY_BORN, {"id": ok_id, "star_id": star_id}))
                 sub.offer(None)

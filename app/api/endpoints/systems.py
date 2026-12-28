@@ -27,6 +27,7 @@ from app.api.deps import (
     client_ip_hash,
     get_blocklist_store,
     get_star_store,
+    is_valid_id,
     my_anon_ids,
     optional_anon,
     require_anon,
@@ -48,7 +49,7 @@ from app.schemas.system import (
     ReplyResponse,
     StarAfterReply,
 )
-from app.services import block_store, events, metrics
+from app.services import block_store, events, ip_quota, metrics
 from app.services import star_systems as ss
 from app.services.blocklist_store import BlocklistStore
 from app.services.lifecycle import migrate_promoted, star_to_post
@@ -64,6 +65,13 @@ ID_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
 STAR_NOT_FOUND = "별을 찾을 수 없어요. 이미 사라졌을 수 있어요."
 REPLY_NOT_FOUND = "이야기를 찾을 수 없어요."
 BLINDED_STAR = "가려진 별에는 이야기를 이을 수 없어요."
+OWN_REPLY = "내가 쓴 이야기에는 공감할 수 없어요."
+NETWORK_REPLY_RECOMMEND = (
+    "같은 네트워크에서 이 이야기에 공감한 사람이 많아서 이번 공감은 반영하지 않았어요."
+)
+NETWORK_REPLY_REPORT = (
+    "같은 네트워크에서 이 이야기를 신고한 사람이 많아서 이번 신고는 반영하지 않았어요."
+)
 FULL_STAR = "이 별에는 이야기가 가득 찼어요."
 NOT_KEEPER = (
     "이 행성계의 별지기만 할 수 있어요. 별을 띄운 사람과, 공감을 가장 많이 받은 이야기를 "
@@ -210,7 +218,11 @@ async def create_reply(
 
     reply = ss.reply_record(post_id, body.content, anon_id)
     redis_service = RedisService(redis_client)
-    result = await ss.create_reply(redis_client, reply)
+    # 이야기는 누구나 이을 수 있지만, 한 네트워크가 별을 밝힐 수 있는 횟수에는 상한이 있습니다.
+    room = await ip_quota.take(redis_client, "reply", post_id, ip_hash)
+    result = await ss.create_reply(redis_client, reply, give_points=room)
+    if room and not result.awarded:
+        await ip_quota.give_back(redis_client, "reply", post_id, ip_hash)
     reply_status = "active"
 
     if result.code == ss.BLINDED:
@@ -268,11 +280,29 @@ async def create_reply(
     )
 
 
+async def _not_counted(
+    redis_client: redis.Redis, store: StarStore, post_id: str, reply_id: str, message: str
+) -> ReplyReactResponse:
+    """반응을 반영하지 않을 때 돌려줄 이야기의 지금 상태. 없으면 404입니다."""
+    _, replies = await ss.star_author(redis_client, store, post_id)
+    reply = next((r for r in replies if r["id"] == reply_id), None)
+    if reply is None:
+        raise _http(status.HTTP_404_NOT_FOUND, REPLY_NOT_FOUND)
+    return ReplyReactResponse(
+        success=False,
+        recommendations=int(reply.get("recommendations") or 0),
+        reports=int(reply.get("reports") or 0),
+        status=reply.get("status") or "active",
+        message=message,
+    )
+
+
 async def _react(
     kind: Literal["recommend", "report"],
     post_id: str,
     reply_id: str,
     anon_id: str,
+    ip_hash: str,
     redis_client: redis.Redis,
     store: StarStore,
 ) -> ReplyReactResponse:
@@ -281,7 +311,19 @@ async def _react(
         Rule("react", anon_id, settings.rate_limit_reaction_per_minute, 60),
     )
     redis_service = RedisService(redis_client)
-    result = await ss.react_reply(redis_client, post_id, reply_id, anon_id, kind)
+    if not await ip_quota.take(redis_client, kind, reply_id, ip_hash):
+        message = NETWORK_REPLY_RECOMMEND if kind == "recommend" else NETWORK_REPLY_REPORT
+        return await _not_counted(redis_client, store, post_id, reply_id, message)
+    room = kind == "recommend" and await ip_quota.take(
+        redis_client, "reply-like", post_id, ip_hash
+    )
+    result = await ss.react_reply(
+        redis_client, post_id, reply_id, anon_id, kind, give_points=room
+    )
+    if room and not result.awarded:
+        await ip_quota.give_back(redis_client, "reply-like", post_id, ip_hash)
+    if result.code in (ss.DUPLICATE, ss.BLINDED):
+        await ip_quota.give_back(redis_client, kind, reply_id, ip_hash)
 
     if result.code in (ss.OK, ss.DUPLICATE, ss.BLINDED):
         duplicate = result.code == ss.DUPLICATE
@@ -331,11 +373,16 @@ async def _react(
     if result.code == ss.PENDING_PERMANENT:
         await migrate_promoted(redis_service, store, [post_id])
     elif result.code == ss.NOT_FOUND and await redis_service.get_post(post_id):
+        await ip_quota.give_back(redis_client, kind, reply_id, ip_hash)
         raise _http(status.HTTP_404_NOT_FOUND, REPLY_NOT_FOUND)
 
     stored = await store.react_reply(
         post_id, reply_id, anon_id, kind, settings.report_blind_threshold
     )
+    if not stored.found or stored.duplicate or (
+        stored.status == "blinded" and kind == "recommend"
+    ):
+        await ip_quota.give_back(redis_client, kind, reply_id, ip_hash)
     if not stored.found:
         raise _http(status.HTTP_404_NOT_FOUND, REPLY_NOT_FOUND)
     if not stored.duplicate and not (stored.status == "blinded" and kind == "recommend"):
@@ -373,11 +420,17 @@ async def recommend_reply(
     post_id: str = Path(..., pattern=ID_PATTERN),
     reply_id: str = Path(..., pattern=ID_PATTERN),
     anon_id: str = Depends(require_anon),
+    ip_hash: str = Depends(client_ip_hash),
+    my_ids: frozenset[str] = Depends(my_anon_ids),
     redis_client: redis.Redis = Depends(get_redis),
     store: StarStore = Depends(get_star_store),
 ):
     """이야기에 공감합니다. 처음 공감한 이야기는 부모 별을 조금 밝힙니다(별 하나에 한 번)."""
-    return await _react("recommend", post_id, reply_id, anon_id, redis_client, store)
+    # 공감을 많이 받은 이야기를 쓴 사람은 별지기가 되므로, 자기 이야기 공감은 세지 않습니다.
+    _, replies = await ss.star_author(redis_client, store, post_id)
+    if any(r["id"] == reply_id and r.get("author_id") in my_ids for r in replies):
+        return await _not_counted(redis_client, store, post_id, reply_id, OWN_REPLY)
+    return await _react("recommend", post_id, reply_id, anon_id, ip_hash, redis_client, store)
 
 
 @router.post(
@@ -389,11 +442,12 @@ async def report_reply(
     post_id: str = Path(..., pattern=ID_PATTERN),
     reply_id: str = Path(..., pattern=ID_PATTERN),
     anon_id: str = Depends(require_anon),
+    ip_hash: str = Depends(client_ip_hash),
     redis_client: redis.Redis = Depends(get_redis),
     store: StarStore = Depends(get_star_store),
 ):
     """이야기를 신고합니다. 신고가 기준 수에 닿으면 이야기가 가려집니다."""
-    return await _react("report", post_id, reply_id, anon_id, redis_client, store)
+    return await _react("report", post_id, reply_id, anon_id, ip_hash, redis_client, store)
 
 
 async def _usable_system(
@@ -449,10 +503,15 @@ async def list_links(
 @router.get("/posts/{post_id}/links/suggestions", response_model=LinkSuggestionResponse)
 async def suggest_links(
     post_id: str = Path(..., pattern=ID_PATTERN),
+    ip_hash: str = Depends(client_ip_hash),
     redis_client: redis.Redis = Depends(get_redis),
     store: StarStore = Depends(get_star_store),
 ):
     """이 행성계와 이어 볼 만한 행성계. 별과 이야기 글이 많이 겹치는 순서입니다."""
+    await enforce(
+        redis_client,
+        Rule("suggest:ip", ip_hash, settings.rate_limit_suggest_ip_per_minute, 60),
+    )
     if await ss.find_star(RedisService(redis_client), store, post_id) is None:
         raise _http(status.HTTP_404_NOT_FOUND, STAR_NOT_FOUND)
     found = await ss.suggest_links(redis_client, store, post_id)
@@ -490,6 +549,8 @@ async def request_link(
     target_id = body.target_id
     if target_id == post_id:
         raise _http(status.HTTP_400_BAD_REQUEST, "같은 별끼리는 이을 수 없어요.")
+    if not is_valid_id(target_id):
+        raise _http(status.HTTP_404_NOT_FOUND, STAR_NOT_FOUND)
     await enforce(
         redis_client,
         Rule("react", anon_id, settings.rate_limit_reaction_per_minute, 60),
@@ -534,6 +595,10 @@ async def accept_link(
     store: StarStore = Depends(get_star_store),
 ):
     """이 행성계의 별지기가 다른 행성계에서 온 잇기 요청을 받아들입니다."""
+    await enforce(
+        redis_client,
+        Rule("react", anon_id, settings.rate_limit_reaction_per_minute, 60),
+    )
     redis_service = RedisService(redis_client)
     await _usable_system(redis_service, store, post_id)
     await _require_keeper(redis_client, store, post_id, my_ids)
@@ -556,12 +621,16 @@ async def accept_link(
 async def remove_link(
     post_id: str = Path(..., pattern=ID_PATTERN),
     other_id: str = Path(..., pattern=ID_PATTERN),
-    _: str = Depends(require_anon),
+    anon_id: str = Depends(require_anon),
     my_ids: frozenset[str] = Depends(my_anon_ids),
     redis_client: redis.Redis = Depends(get_redis),
     store: StarStore = Depends(get_star_store),
 ):
     """이 행성계의 별지기가 요청을 거절·취소하거나 이어진 선을 끊습니다."""
+    await enforce(
+        redis_client,
+        Rule("react", anon_id, settings.rate_limit_reaction_per_minute, 60),
+    )
     await _require_keeper(redis_client, store, post_id, my_ids)
     removed = await ss.remove_link(redis_client, post_id, other_id)
     if removed is None:

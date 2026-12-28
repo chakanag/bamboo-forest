@@ -21,6 +21,7 @@ from app.api.deps import (
     get_star_store,
     optional_anon,
     require_anon,
+    star_id_param,
 )
 from app.core.config import get_redis, get_settings
 from app.schemas.post import (
@@ -51,6 +52,7 @@ from app.services.star_store import StarStore
 router = APIRouter(prefix="/api/v1/posts", tags=["posts"])
 settings = get_settings()
 
+MAX_PAGE = 1_000_000
 NOT_FOUND_DETAIL = "게시글을 찾을 수 없습니다."
 NETWORK_RECOMMEND_MESSAGE = (
     "같은 네트워크에서 이 별에 공감한 사람이 많아서 이번 공감은 반영하지 않았어요."
@@ -149,7 +151,7 @@ async def create_post(
 
 @router.get("/", response_model=PostListResponse)
 async def get_posts(
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     per_page: int = Query(20, ge=1),
     anon_id: Optional[str] = Depends(optional_anon),
     redis_client: redis.Redis = Depends(get_redis),
@@ -173,7 +175,7 @@ async def get_posts(
 
 @router.get("/permanent", response_model=PostListResponse)
 async def get_permanent_posts(
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     per_page: int = Query(20, ge=1),
     anon_id: Optional[str] = Depends(optional_anon),
     redis_client: redis.Redis = Depends(get_redis),
@@ -250,7 +252,7 @@ async def _publish_permanent(
 
 @router.get("/{post_id}", response_model=PostResponse)
 async def get_post(
-    post_id: str,
+    post_id: str = Depends(star_id_param),
     anon_id: Optional[str] = Depends(optional_anon),
     ip_hash: str = Depends(client_ip_hash),
     redis_client: redis.Redis = Depends(get_redis),
@@ -263,13 +265,14 @@ async def get_post(
     try:
         redis_service = RedisService(redis_client)
 
-        if anon_id and not await ip_quota.has_room(redis_client, "view", post_id, ip_hash):
+        if anon_id and not await ip_quota.take(redis_client, "view", post_id, ip_hash):
             anon_id = None
+        counted = False
 
         if anon_id:
             engagement = await redis_service.view_post(post_id, anon_id)
             if engagement.code == rs.OK:
-                await ip_quota.record(redis_client, "view", post_id, ip_hash)
+                counted = True
                 await metrics.record(redis_client, "views", anon_id)
             else:
                 await metrics.touch(redis_client, anon_id)
@@ -286,17 +289,21 @@ async def get_post(
 
         post = await redis_service.get_post(post_id)
         if post:  # 살아 있는 별, 또는 승격됐지만 아직 옮기지 못한 별
+            if anon_id and not counted:
+                await ip_quota.give_back(redis_client, "view", post_id, ip_hash)
             return PostResponse(**post)
 
         # Redis에 없으면 영원히 남는 별일 수 있습니다.
         if anon_id:
             viewed = await store.react(post_id, anon_id, "view", settings.report_blind_threshold)
             if viewed.found and not viewed.duplicate:
-                await ip_quota.record(redis_client, "view", post_id, ip_hash)
+                counted = True
                 await metrics.record(redis_client, "views", anon_id)
                 await events.publish(
                     redis_client, events.STAR_UPDATED, {"id": post_id, "views": viewed.views}
                 )
+        if anon_id and not counted:
+            await ip_quota.give_back(redis_client, "view", post_id, ip_hash)
         star = await store.get_star(post_id)
         if star is None:
             raise _not_found()
@@ -311,7 +318,7 @@ async def get_post(
 
 @router.post("/{post_id}/recommend", response_model=PostRecommendResponse)
 async def recommend_post(
-    post_id: str,
+    post_id: str = Depends(star_id_param),
     anon_id: str = Depends(require_anon),
     ip_hash: str = Depends(client_ip_hash),
     redis_client: redis.Redis = Depends(get_redis),
@@ -325,7 +332,7 @@ async def recommend_post(
     await _reaction_limit(redis_client, anon_id)
     try:
         redis_service = RedisService(redis_client)
-        if not await ip_quota.has_room(redis_client, "recommend", post_id, ip_hash):
+        if not await ip_quota.take(redis_client, "recommend", post_id, ip_hash):
             current = await _current_post(redis_service, store, post_id)
             return PostRecommendResponse(
                 success=False,
@@ -337,8 +344,9 @@ async def recommend_post(
                 message=NETWORK_RECOMMEND_MESSAGE,
             )
         result = await redis_service.recommend_post(post_id, anon_id)
+        if result.code in (rs.DUPLICATE, rs.BLINDED):
+            await ip_quota.give_back(redis_client, "recommend", post_id, ip_hash)
         if result.code == rs.OK:
-            await ip_quota.record(redis_client, "recommend", post_id, ip_hash)
             await metrics.record(redis_client, "recommends", anon_id)
 
         if result.code == rs.BLINDED:
@@ -386,10 +394,11 @@ async def recommend_post(
         if result.code == rs.PENDING_PERMANENT:
             await _settle_promotion(redis_service, store, post_id)
         stored = await store.react(post_id, anon_id, "recommend", settings.report_blind_threshold)
+        if not stored.found or stored.duplicate or stored.status == PostStatus.BLINDED.value:
+            await ip_quota.give_back(redis_client, "recommend", post_id, ip_hash)
         if not stored.found:
             raise _not_found()
         if not stored.duplicate and stored.status != PostStatus.BLINDED.value:
-            await ip_quota.record(redis_client, "recommend", post_id, ip_hash)
             await metrics.record(redis_client, "recommends", anon_id)
         if stored.status == PostStatus.BLINDED.value:
             return PostRecommendResponse(
@@ -439,7 +448,7 @@ def _report_message(newly_blinded: bool, duplicate: bool) -> str:
 
 @router.post("/{post_id}/report", response_model=PostReportResponse)
 async def report_post(
-    post_id: str,
+    post_id: str = Depends(star_id_param),
     anon_id: str = Depends(require_anon),
     ip_hash: str = Depends(client_ip_hash),
     redis_client: redis.Redis = Depends(get_redis),
@@ -452,14 +461,15 @@ async def report_post(
     await _reaction_limit(redis_client, anon_id)
     try:
         redis_service = RedisService(redis_client)
-        if not await ip_quota.has_room(redis_client, "report", post_id, ip_hash):
+        if not await ip_quota.take(redis_client, "report", post_id, ip_hash):
             current = await _current_post(redis_service, store, post_id)
             return PostReportResponse(
                 success=False, reports=current.reports, message=NETWORK_REPORT_MESSAGE
             )
         outcome = await redis_service.report_post(post_id, anon_id)
+        if outcome.code in (rs.DUPLICATE, rs.BLINDED):
+            await ip_quota.give_back(redis_client, "report", post_id, ip_hash)
         if outcome.code == rs.OK:
-            await ip_quota.record(redis_client, "report", post_id, ip_hash)
             await metrics.record(redis_client, "reports", anon_id)
 
         if outcome.code in (rs.OK, rs.DUPLICATE):
@@ -481,10 +491,11 @@ async def report_post(
         if outcome.code == rs.PENDING_PERMANENT:
             await _settle_promotion(redis_service, store, post_id)
         stored = await store.react(post_id, anon_id, "report", settings.report_blind_threshold)
+        if not stored.found or stored.duplicate:
+            await ip_quota.give_back(redis_client, "report", post_id, ip_hash)
         if not stored.found:
             raise _not_found()
         if not stored.duplicate:
-            await ip_quota.record(redis_client, "report", post_id, ip_hash)
             await metrics.record(redis_client, "reports", anon_id)
         if stored.newly_blinded:
             logger.warning(f"영원히 남는 별 블라인드됨: {post_id}")

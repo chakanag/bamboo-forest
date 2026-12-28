@@ -26,7 +26,7 @@
 from typing import Literal, Optional
 
 import redis.asyncio as redis
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response, status
 from loguru import logger
 
 from app.api.deps import (
@@ -476,7 +476,7 @@ async def add_passkey(
     responses={**ERRORS, 404: {"description": "없음"}},
 )
 async def delete_passkey(
-    passkey_id: int,
+    passkey_id: int = Path(..., le=2**63 - 1),
     session: AccountSession = Depends(require_recent_session),
     accounts: SqliteAccountStore = Depends(get_account_store),
 ):

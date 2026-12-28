@@ -12,7 +12,13 @@
 import redis.asyncio as redis
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from app.api.deps import get_star_store, my_anon_ids, require_anon
+from app.api.deps import (
+    get_star_store,
+    my_anon_ids,
+    reply_id_param,
+    require_anon,
+    star_id_param,
+)
 from app.core.config import get_redis, get_settings
 from app.schemas.block import BlockClearResponse, BlockResponse, BlockSummary
 from app.services import block_store
@@ -34,7 +40,7 @@ NOT_FOUND_DETAIL = "게시글을 찾을 수 없습니다."
     responses={404: {"description": "별이 없음"}, 400: {"description": "내 별이거나 상한 초과"}},
 )
 async def block_author(
-    post_id: str,
+    post_id: str = Depends(star_id_param),
     anon_id: str = Depends(require_anon),
     my_ids: frozenset[str] = Depends(my_anon_ids),
     redis_client: redis.Redis = Depends(get_redis),
@@ -55,8 +61,8 @@ async def block_author(
     responses={404: {"description": "이야기가 없음"}, 400: {"description": "내 이야기거나 상한 초과"}},
 )
 async def block_reply_author(
-    post_id: str,
-    reply_id: str,
+    post_id: str = Depends(star_id_param),
+    reply_id: str = Depends(reply_id_param),
     anon_id: str = Depends(require_anon),
     my_ids: frozenset[str] = Depends(my_anon_ids),
     redis_client: redis.Redis = Depends(get_redis),

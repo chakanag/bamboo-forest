@@ -97,7 +97,7 @@ class Settings(BaseSettings):
     # 익명 토큰 서명 키. 비워 두면 서버가 켜질 때마다 새로 만들어 이전 토큰이 무효가 됩니다.
     # 운영에서는 반드시 길고 임의인 값을 넣으세요.
     anon_token_secret: Optional[str] = None
-    # 프록시 뒤에서만 True: X-Forwarded-For의 첫 주소를 클라이언트 IP로 씁니다.
+    # 프록시 한 대 뒤에서만 True: 그 프록시가 적은 X-Forwarded-For의 마지막 주소를 씁니다.
     trust_forwarded_for: bool = False
 
     # 속도 제한 (0이면 끔)
@@ -110,6 +110,10 @@ class Settings(BaseSettings):
     rate_limit_reply_per_minute: int = 5  # 익명 ID당 이야기 쓰기
     rate_limit_reply_per_hour: int = 60  # 익명 ID당 이야기 쓰기
     rate_limit_reply_ip_per_minute: int = 15  # IP당 이야기 쓰기
+    rate_limit_suggest_ip_per_minute: int = 30  # IP당 이어 볼 행성계 추천 (계산이 큰 요청)
+
+    # 요청 본문 크기 상한(바이트). 글은 200자, 패스키 응답도 몇 KB라 넉넉합니다. 0이면 끔
+    max_request_body_bytes: int = 65536
 
     # 같은 네트워크(IP)에서 한 별에 반영하는 반응 수 상한 (0이면 끔)
     # 익명 토큰을 여러 개 받아 한 사람이 별을 영원히 남기거나 블라인드하지 못하게 합니다.
@@ -118,6 +122,7 @@ class Settings(BaseSettings):
     reaction_ip_limit_view: int = 5
     reaction_ip_limit_recommend: int = 3
     reaction_ip_limit_report: int = 3
+    reaction_ip_limit_reply: int = 3  # 이야기를 써서 부모 별을 밝히는 횟수 (이야기 쓰기는 막지 않음)
     reaction_ip_window: int = 604800  # 7일
 
     # 글 모더레이션 (별을 띄우기 전에 검사)
@@ -232,6 +237,7 @@ class Settings(BaseSettings):
     # 실시간 갱신 (SSE)
     sse_heartbeat_seconds: int = 15  # 연결 유지용 빈 메시지 간격
     sse_max_clients: int = 1000  # 프로세스당 동시 구독 수 상한
+    sse_max_clients_per_ip: int = 50  # IP당 동시 구독 수 상한 (0이면 끔)
     sse_client_queue_size: int = 100  # 느린 구독자에게 쌓아 둘 이벤트 수
     rate_limit_stream_per_minute: int = 30  # IP당 구독 연결 시도
 
@@ -350,4 +356,6 @@ logger.add(
     sink=lambda msg: print(msg, end=""),
     format="<green>{time:YYYY-MM-DD HH:mm:ss}</green> | <level>{level: <8}</level> | <cyan>{name}</cyan>:<cyan>{function}</cyan> - <level>{message}</level>",
     level=get_settings().log_level,
+    # 오류 기록에 변수 값(글 내용, 익명 ID, 토큰)이 찍히지 않게 합니다.
+    diagnose=False,
 )

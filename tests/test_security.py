@@ -14,7 +14,7 @@ import pytest
 
 from app.core.config import get_settings
 from app.services import events
-from app.services.ip_quota import has_room
+from app.services.ip_quota import take
 from app.api.endpoints.posts import NETWORK_RECOMMEND_MESSAGE, NETWORK_REPORT_MESSAGE
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -125,7 +125,7 @@ class TestNetworkReactionLimit:
 
     async def test_zero_limit_turns_check_off(self, redis_client, monkeypatch):
         monkeypatch.setattr(settings, "reaction_ip_limit_recommend", 0)
-        assert await has_room(redis_client, "recommend", "post_x", "ip")
+        assert await take(redis_client, "recommend", "post_x", "ip")
 
     def test_quota_keys_expire(self, client, auth, new_user, ip_limits, sync_redis):
         post_id = _create(client, auth)

@@ -191,6 +191,7 @@ bash deploy/smoke-test.sh https://도메인
 
 호스팅 후보별 비용, 도메인·HTTPS 연결 순서, 기존 nginx 서버에 붙이는 방법은 [deploy/DEPLOY.md](deploy/DEPLOY.md)를 보세요.
 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 API 테스트, 웹 검사·빌드, 운영 묶음 스모크 테스트를 돌립니다.
+서버와 웹 패키지의 알려진 취약점은 `.github/workflows/security.yml`이 PR마다, 그리고 매일 아침 확인합니다. 직접 돌리려면 `python scripts/check_vulnerabilities.py server` (또는 `web`).
 
 ## 7. 개발 로드맵 (Roadmap)
 [ ] Phase 1: MVP (Core Logic)

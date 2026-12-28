@@ -1,0 +1,52 @@
+# SalStar 취약점 검사 (무료, 새 계정·비밀 값 없음)
+#
+# 서버(requirements.txt)와 웹(web/package-lock.json)이 쓰는 패키지를 알려진 취약점 목록과 비교합니다.
+# PR과 main 푸시 때, 그리고 코드가 그대로여도 새 취약점이 공개될 수 있어서 매일 아침 한 번 돌립니다.
+# 서비스가 쓰는 패키지에서 찾으면 빨간불이 되고 GitHub가 실패 메일을 보냅니다. 표는 실행 화면의 Summary에 있습니다.
+#
+# 알아 둘 점
+# - 개발용 도구(테스트·린트)의 취약점은 표로만 보여 주고 실패로 치지 않습니다.
+# - requirements.txt에 직접 적지 않은 하위 패키지는 "지금 새로 설치하면 받는 버전"으로 확인합니다.
+#   오래전에 만든 서버 이미지에는 더 옛날 버전이 들어 있을 수 있습니다.
+# - 도커 기본 이미지와 앱(apps/)의 패키지는 여기서 보지 않습니다.
+# - 공개 저장소는 60일 동안 커밋이 없으면 예약 실행이 멈춥니다. 그때는 Actions 탭에서 다시 켜면 됩니다.
+name: 취약점 검사
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 0 * * *" # 매일 09:17 (한국 시간)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: 서버 패키지
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12" # Dockerfile과 같게
+      - run: pip install pip-audit==2.10.1
+      - run: python scripts/check_vulnerabilities.py server
+
+  web:
+    name: 웹 패키지
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: python3 scripts/check_vulnerabilities.py web

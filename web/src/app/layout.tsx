@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 
+import PageZoom from "@/components/PageZoom";
 import ServiceWorker from "@/components/ServiceWorker";
 import { APP_NAME, APP_TAGLINE } from "@/lib/site";
 import "./globals.css";
@@ -24,6 +25,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="ko">
       <body>
         {children}
+        <PageZoom />
         <ServiceWorker />
       </body>
     </html>

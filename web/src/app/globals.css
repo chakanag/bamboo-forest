@@ -1491,3 +1491,24 @@ button.danger {
 .policy-notice a {
   color: inherit;
 }
+
+/* ── 휴대폰 화면 확대 ───────────────────────────────────────────────────
+   아이폰은 글자가 16px보다 작은 입력 칸을 누르면 화면을 확대하고 되돌리지 않습니다.
+   작은 글씨 안에 놓인 칸도 있어서(의견 보내기는 0.8rem) 모든 입력 칸에 하한을 둡니다. */
+input,
+textarea,
+select {
+  font-size: max(16px, 1em) !important;
+}
+
+/* 버튼을 빠르게 두 번 눌러도 확대되지 않게 합니다. 두 손가락 확대는 그대로 됩니다. */
+html {
+  touch-action: manipulation;
+}
+
+/* 확대된 동안에는 우주 화면에서도 옮기고 줄일 수 있게 합니다 (lib/pageZoom.ts).
+   PixiJS가 canvas에 touch-action: none을 직접 적어서 !important가 필요합니다. */
+html[data-zoomed] .universe,
+html[data-zoomed] .universe canvas {
+  touch-action: auto !important;
+}

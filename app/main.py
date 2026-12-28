@@ -9,6 +9,8 @@ import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -21,6 +23,7 @@ from app.api.endpoints.blocks import router as blocks_router
 from app.api.endpoints.feedback import router as feedback_router
 from app.api.endpoints.posts import router as posts_router
 from app.api.endpoints.systems import router as systems_router
+from app.core.body_limit import BodyLimitMiddleware
 from app.core.config import get_settings, close_connections, logger
 from app.core.error_metrics import ErrorMetricsMiddleware, count_error, resolve_redis
 from app.core.security_headers import SecurityHeadersMiddleware
@@ -129,6 +132,8 @@ app = FastAPI(
 # 개발(debug) 환경: 모든 오리진 허용 (로컬 프론트 개발 서버 포트가 매번 다를 수 있음)
 # 프로덕션: .env의 ALLOWED_ORIGINS만 허용
 # 인증은 Authorization 헤더(Bearer)로만 하고 쿠키를 쓰지 않으므로 credentials는 끕니다.
+# 먼저 더한 미들웨어가 안쪽입니다. 413 응답에도 CORS·보안 헤더가 붙도록 맨 안쪽에 둡니다.
+app.add_middleware(BodyLimitMiddleware, max_bytes=settings.max_request_body_bytes)
 _cors_origins = ["*"] if settings.debug else settings.allowed_origins_list
 app.add_middleware(
     CORSMiddleware,
@@ -149,7 +154,7 @@ async def global_exception_handler(request, exc):
 
     처리되지 않은 예외를 캐치하여 적절한 형식으로 응답합니다.
     """
-    logger.error(f"처리되지 않은 예외: {str(exc)}", exc_info=True)
+    logger.opt(exception=exc).error("처리되지 않은 예외: {}", type(exc).__name__)
     await count_error(request.scope, type(exc).__name__)
 
     return JSONResponse(
@@ -160,6 +165,13 @@ async def global_exception_handler(request, exc):
             "detail": str(exc) if settings.debug else None,
         },
     )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    """요청 모양이 틀렸을 때의 422. 보낸 값(비밀번호·복구 코드일 수 있음)은 되돌려 보내지 않습니다."""
+    errors = [{k: v for k, v in e.items() if k != "input"} for e in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(errors)})
 
 
 # 라우터 등록

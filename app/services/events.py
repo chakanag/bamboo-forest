@@ -88,7 +88,8 @@ class HubFull(Exception):
 class Subscription:
     """구독자 한 명의 이벤트 큐"""
 
-    def __init__(self, queue_size: int):
+    def __init__(self, queue_size: int, owner: Optional[str] = None):
+        self.owner = owner
         self.queue: asyncio.Queue[Optional[Event]] = asyncio.Queue(maxsize=max(1, queue_size))
 
     def offer(self, event: Optional[Event]) -> None:
@@ -113,10 +114,13 @@ class EventHub:
         redis_factory: Optional[Callable[[], Awaitable[redis.Redis]]] = None,
         max_clients: int = 1000,
         queue_size: int = 100,
+        max_clients_per_owner: int = 0,
     ):
         self._redis_factory = redis_factory
         self.max_clients = max_clients
         self.queue_size = queue_size
+        self.max_clients_per_owner = max_clients_per_owner
+        self._per_owner: dict[str, int] = {}
         self._subscribers: set[Subscription] = set()
         self._task: Optional[asyncio.Task] = None
         self._closed = False
@@ -125,17 +129,32 @@ class EventHub:
     def client_count(self) -> int:
         return len(self._subscribers)
 
-    def subscribe(self) -> Subscription:
+    def subscribe(self, owner: Optional[str] = None) -> Subscription:
+        """owner(IP 해시)를 주면 한 곳에서 동시 구독 자리를 모두 차지하지 못하게 셉니다."""
         if self._closed:
             raise HubFull("허브가 닫혔습니다.")
         if self.max_clients > 0 and len(self._subscribers) >= self.max_clients:
             raise HubFull("동시 구독 수 상한에 닿았습니다.")
-        sub = Subscription(self.queue_size)
+        held = self._per_owner.get(owner, 0) if owner else 0
+        if owner and 0 < self.max_clients_per_owner <= held:
+            raise HubFull("한 곳의 동시 구독 수 상한에 닿았습니다.")
+        sub = Subscription(self.queue_size, owner)
         self._subscribers.add(sub)
+        if owner:
+            self._per_owner[owner] = held + 1
         return sub
 
     def unsubscribe(self, sub: Subscription) -> None:
+        """구독을 풉니다. 여러 번 불러도 괜찮습니다."""
+        if sub not in self._subscribers:
+            return
         self._subscribers.discard(sub)
+        if sub.owner:
+            left = self._per_owner.get(sub.owner, 0) - 1
+            if left > 0:
+                self._per_owner[sub.owner] = left
+            else:
+                self._per_owner.pop(sub.owner, None)
 
     def dispatch(self, event: Event) -> None:
         """받은 이벤트를 모든 구독자에게 나눠 줍니다."""
@@ -260,5 +279,10 @@ def get_event_hub() -> EventHub:
         from app.core.config import get_redis, get_settings
 
         settings = get_settings()
-        _hub = EventHub(get_redis, settings.sse_max_clients, settings.sse_client_queue_size)
+        _hub = EventHub(
+            get_redis,
+            settings.sse_max_clients,
+            settings.sse_client_queue_size,
+            settings.sse_max_clients_per_ip,
+        )
     return _hub

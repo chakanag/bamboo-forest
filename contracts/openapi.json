@@ -3122,6 +3122,7 @@
             "name": "passkey_id",
             "required": true,
             "schema": {
+              "maximum": 9223372036854775807,
               "title": "Passkey Id",
               "type": "integer"
             }
@@ -4687,6 +4688,7 @@
             "required": false,
             "schema": {
               "default": 1,
+              "maximum": 1000000,
               "minimum": 1,
               "title": "Page",
               "type": "integer"
@@ -4813,6 +4815,7 @@
             "required": false,
             "schema": {
               "default": 1,
+              "maximum": 1000000,
               "minimum": 1,
               "title": "Page",
               "type": "integer"

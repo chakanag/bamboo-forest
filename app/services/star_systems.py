@@ -82,6 +82,7 @@ local score = tonumber(redis.call('HGET', key, 'score') or '0')
 local planets = tonumber(redis.call('HGET', key, 'planets') or '0')
 local now = tonumber(ARGV[2])
 local promoted = 0
+local awarded = 0
 
 local function add_points(points)
     if points <= 0 then
@@ -119,7 +120,7 @@ end
 """
 
 # 이야기 쓰기. ARGV: 7 이야기 ID, 8 내용 JSON, 9 점수 기록 필드(p:+익명 ID), 10 최대 이야기 수
-# 반환: {code, planets, ttl, score, promoted}
+# 반환: {code, planets, ttl, score, promoted, awarded}
 _CREATE_REPLY_SCRIPT = (
     _PRELUDE
     + """
@@ -135,17 +136,18 @@ end
 local rid = ARGV[7]
 redis.call('HSET', KEYS[3], rid, ARGV[8], rid .. ':r', 0, rid .. ':x', 0, rid .. ':s', 'active')
 planets = redis.call('HINCRBY', key, 'planets', 1)
-if redis.call('HSETNX', KEYS[2], ARGV[9], ARGV[2]) == 1 then
+if tonumber(ARGV[3]) > 0 and redis.call('HSETNX', KEYS[2], ARGV[9], ARGV[2]) == 1 then
     add_points(tonumber(ARGV[3]))
+    awarded = 1
 end
 follow_star()
-return {1, planets, ttl, score, promoted}
+return {1, planets, ttl, score, promoted, awarded}
 """
 )
 
 # 이야기 공감·신고. ARGV: 7 이야기 ID, 8 종류(r/x), 9 익명 ID, 10 가림 기준,
 #                         11 이야기 공감 점수 기록 필드(q:+익명 ID)
-# 반환: {code, recommendations, reports, status, newly_blinded, ttl, score, promoted}
+# 반환: {code, recommendations, reports, status, newly_blinded, ttl, score, promoted, awarded}
 _REACT_REPLY_SCRIPT = (
     _PRELUDE
     + """
@@ -168,8 +170,9 @@ if ARGV[8] == 'r' then
         return {2, recs, reps, rstatus, 0, ttl, score, 0}
     end
     recs = redis.call('HINCRBY', KEYS[3], rid .. ':r', 1)
-    if redis.call('HSETNX', KEYS[2], ARGV[11], ARGV[2]) == 1 then
+    if tonumber(ARGV[3]) > 0 and redis.call('HSETNX', KEYS[2], ARGV[11], ARGV[2]) == 1 then
         add_points(tonumber(ARGV[3]))
+        awarded = 1
     end
 else
     if redis.call('HSETNX', KEYS[2], 'rx:' .. rid .. ':' .. ARGV[9], ARGV[2]) == 0 then
@@ -183,7 +186,7 @@ else
     end
 end
 follow_star()
-return {1, recs, reps, rstatus, newly, ttl, score, promoted}
+return {1, recs, reps, rstatus, newly, ttl, score, promoted, awarded}
 """
 )
 
@@ -261,6 +264,7 @@ class ReplyCreated:
     ttl: int = 0
     score: int = 0
     promoted: bool = False
+    awarded: bool = False  # 이번에 부모 별의 점수가 올랐는지
 
 
 @dataclass
@@ -273,6 +277,7 @@ class ReplyReacted:
     ttl: int = 0
     score: int = 0
     promoted: bool = False
+    awarded: bool = False  # 이번에 부모 별의 점수가 올랐는지
 
 
 def _keys(post_id: str) -> list[str]:
@@ -316,8 +321,10 @@ def to_reply_response(reply: dict) -> dict:
     }
 
 
-async def create_reply(redis_client: redis.Redis, reply: dict) -> ReplyCreated:
-    """살아 있는 별에 이야기를 더합니다."""
+async def create_reply(
+    redis_client: redis.Redis, reply: dict, give_points: bool = True
+) -> ReplyCreated:
+    """살아 있는 별에 이야기를 더합니다. give_points가 False면 별의 점수는 올리지 않습니다."""
     s = get_settings()
     body = json.dumps(
         {k: reply[k] for k in ("id", "content", "author_id", "created_at")}, ensure_ascii=False
@@ -326,7 +333,7 @@ async def create_reply(redis_client: redis.Redis, reply: dict) -> ReplyCreated:
         _CREATE_REPLY_SCRIPT,
         5,
         *_keys(reply["star_id"]),
-        *_common_args(reply["star_id"], s.star_reply_points),
+        *_common_args(reply["star_id"], s.star_reply_points if give_points else 0),
         reply["id"],
         body,
         "p:" + (reply.get("author_id") or ""),
@@ -334,8 +341,9 @@ async def create_reply(redis_client: redis.Redis, reply: dict) -> ReplyCreated:
     )
     if int(raw[0]) == NOT_FOUND:
         return ReplyCreated(NOT_FOUND)
-    code, planets, ttl, score, promoted = (int(v) for v in raw)
-    return ReplyCreated(code, planets, ttl, score, bool(promoted))
+    code, planets, ttl, score, promoted = (int(v) for v in raw[:5])
+    awarded = len(raw) > 5 and bool(int(raw[5]))
+    return ReplyCreated(code, planets, ttl, score, bool(promoted), awarded)
 
 
 async def react_reply(
@@ -344,6 +352,7 @@ async def react_reply(
     reply_id: str,
     anon_id: str,
     kind: Literal["recommend", "report"],
+    give_points: bool = True,
 ) -> ReplyReacted:
     """살아 있는 별의 이야기에 공감·신고합니다 (익명 ID당 한 번)."""
     s = get_settings()
@@ -351,7 +360,7 @@ async def react_reply(
         _REACT_REPLY_SCRIPT,
         5,
         *_keys(star_id),
-        *_common_args(star_id, s.star_reply_like_points),
+        *_common_args(star_id, s.star_reply_like_points if give_points else 0),
         reply_id,
         "r" if kind == "recommend" else "x",
         anon_id,
@@ -360,7 +369,7 @@ async def react_reply(
     )
     if int(raw[0]) == NOT_FOUND and len(raw) == 1:
         return ReplyReacted(NOT_FOUND)
-    code, recs, reps, status, newly, ttl, score, promoted = raw
+    code, recs, reps, status, newly, ttl, score, promoted = raw[:8]
     return ReplyReacted(
         int(code),
         int(recs),
@@ -370,6 +379,7 @@ async def react_reply(
         int(ttl),
         int(score),
         bool(int(promoted)),
+        len(raw) > 8 and bool(int(raw[8])),
     )
 
 
@@ -382,6 +392,8 @@ def _parse_replies(star_id: str, data: dict) -> list[dict]:
             body = json.loads(value)
         except (TypeError, ValueError):
             logger.warning(f"이야기 데이터를 읽지 못함: {star_id}/{field}")
+            continue
+        if not isinstance(body, dict):  # 이야기가 아닌 필드
             continue
         replies.append(
             {

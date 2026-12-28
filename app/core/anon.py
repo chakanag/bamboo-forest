@@ -13,6 +13,7 @@
 import base64
 import hashlib
 import hmac
+import ipaddress
 import secrets
 from typing import Optional
 
@@ -62,12 +63,29 @@ def verify_token(token: Optional[str]) -> Optional[str]:
     if not anon_id.startswith("anon_") or len(anon_id) > 64:
         return None
     expected = _sign(f"{version}.{anon_id}")
-    if not hmac.compare_digest(signature, expected):
+    if not hmac.compare_digest(signature.encode(), expected.encode()):
         return None
     return anon_id
 
 
+def network_of(ip: str) -> str:
+    """
+    속도 제한에서 한 곳으로 볼 주소. IPv6는 한 집에 /64를 통째로 주므로 앞 64비트만 봅니다.
+    IPv4는 그대로 둡니다.
+    """
+    try:
+        address = ipaddress.ip_address(ip.strip().strip("[]").split("%")[0])
+    except ValueError:
+        return ip
+    if address.version == 4:
+        return str(address)
+    if address.ipv4_mapped:
+        return str(address.ipv4_mapped)
+    return str(ipaddress.ip_network((address, 64), strict=False))
+
+
 def hash_ip(ip: str) -> str:
     """IP를 그대로 저장하지 않도록 서버 키로 해시한 값 (속도 제한용)"""
+    ip = network_of(ip)
     digest = hmac.new(_secret(), f"ip:{ip}".encode(), hashlib.sha256).hexdigest()
     return digest[:24]

@@ -281,8 +281,8 @@ class TestStreamEndpoint:
     def test_streams_event_stream(self, client, hub, monkeypatch):
         real_subscribe = hub.subscribe
 
-        def subscribe_then_close():
-            sub = real_subscribe()
+        def subscribe_then_close(owner=None):
+            sub = real_subscribe(owner)
             sub.offer(make_event(events.STAR_FADED, {"id": "x"}))
             sub.offer(None)  # 스트림을 끝내 테스트가 멈추지 않게 함
             return sub
@@ -304,7 +304,7 @@ class TestStreamEndpoint:
     def test_connect_rate_limit(self, client, hub, monkeypatch):
         monkeypatch.setattr(settings, "rate_limit_stream_per_minute", 1)
         hub.max_clients = 0  # 상한 없음
-        hub.subscribe = lambda: _closed_sub(hub)
+        hub.subscribe = lambda owner=None: _closed_sub(hub)
         assert client.get("/api/v1/stream").status_code == 200
         assert client.get("/api/v1/stream").status_code == 429
 

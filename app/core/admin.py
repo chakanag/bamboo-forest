@@ -82,7 +82,9 @@ def verify_admin_token(token: Optional[str], now: Optional[float] = None) -> Opt
     if len(parts) != 5 or parts[0] != TOKEN_VERSION:
         return None
     version, expires, name_b64, nonce, signature = parts
-    if not hmac.compare_digest(signature, _sign(f"{version}.{expires}.{name_b64}.{nonce}")):
+    if not hmac.compare_digest(
+        signature.encode(), _sign(f"{version}.{expires}.{name_b64}.{nonce}").encode()
+    ):
         return None
     try:
         expires_at = int(expires)

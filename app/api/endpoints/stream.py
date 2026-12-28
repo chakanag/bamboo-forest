@@ -6,7 +6,7 @@
 이벤트 종류와 data 모양은 app/services/events.py에 적혀 있습니다.
 """
 
-from typing import Optional
+from typing import Callable, Optional
 
 import redis.asyncio as redis
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -31,6 +31,21 @@ from app.services.star_store import StarStore
 
 router = APIRouter(prefix="/api/v1", tags=["stream"])
 settings = get_settings()
+
+
+class _StarStream(StreamingResponse):
+    """끝나면 꼭 구독을 푸는 스트림. 첫 글자를 보내기 전에 연결이 끊겨도 자리가 남지 않습니다."""
+
+    def __init__(self, on_close: Callable[[], None], *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._on_close = on_close
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._on_close()
+
 
 _EVENTS_DOC = (
     "Server-Sent Events. 이벤트: ready, star.born(별 전체), star.updated(id와 바뀐 필드), "
@@ -65,7 +80,7 @@ async def stream_stars(
     )
     blocked = await block_store.blocked_authors(redis_client, anon_id)
     try:
-        sub = hub.subscribe()
+        sub = hub.subscribe(ip_hash)
     except HubFull:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -89,7 +104,8 @@ async def stream_stars(
             author = await block_store.author_of(redis_client, store, str(post_id))
             return author not in blocked
 
-    return StreamingResponse(
+    return _StarStream(
+        lambda: hub.unsubscribe(sub),
         sse_stream(sub, hub, settings.sse_heartbeat_seconds, request.is_disconnected, allow),
         media_type="text/event-stream",
         headers={

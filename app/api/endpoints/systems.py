@@ -49,7 +49,7 @@ from app.schemas.system import (
     ReplyResponse,
     StarAfterReply,
 )
-from app.services import block_store, events, ip_quota, metrics
+from app.services import block_store, events, ip_quota, metrics, write_pause
 from app.services import star_systems as ss
 from app.services.blocklist_store import BlocklistStore
 from app.services.lifecycle import migrate_promoted, star_to_post
@@ -142,11 +142,11 @@ async def list_replies(
         status_value = star.get("status", PostStatus.PERMANENT.value)
     if status_value == PostStatus.BLINDED.value:
         replies = []
-    # 행성계인지는 모두에게 같게, 보이는 이야기에서는 내가 차단한 사람의 것을 뺍니다.
+    # 행성계인지는 모두에게 같게, 보이는 이야기에서는 내가 숨긴 것을 뺍니다.
     planets = len(replies)
-    blocked = await block_store.blocked_authors(redis_client, anon_id)
-    if blocked:
-        replies = [r for r in replies if r.get("author_id") not in blocked]
+    replies = block_store.drop_hidden(
+        replies, await block_store.hidden_items(redis_client, anon_id)
+    )
     return ReplyListResponse(
         star_id=post_id,
         replies=[ReplyResponse(**ss.to_reply_response(r)) for r in replies],
@@ -188,6 +188,7 @@ async def _moderate(
     status_code=status.HTTP_201_CREATED,
     responses={
         400: {"model": ContentRejectedResponse, "description": "모더레이션으로 거절됨"},
+        403: {"description": "쓰기가 잠시 멈춰 있음 (detail.code가 WRITING_PAUSED)"},
         404: {"description": "별이 없음 (사라졌을 수 있음)"},
         409: {"description": "가려진 별이거나 이야기가 가득 참"},
         503: {"model": ContentRejectedResponse, "description": "모더레이션을 할 수 없어 거절됨"},
@@ -197,6 +198,7 @@ async def create_reply(
     body: ReplyCreate,
     post_id: str = Path(..., pattern=ID_PATTERN),
     anon_id: str = Depends(require_anon),
+    my_ids: frozenset[str] = Depends(my_anon_ids),
     ip_hash: str = Depends(client_ip_hash),
     redis_client: redis.Redis = Depends(get_redis),
     store: StarStore = Depends(get_star_store),
@@ -214,6 +216,7 @@ async def create_reply(
         Rule("reply:h", anon_id, settings.rate_limit_reply_per_hour, 3600),
         Rule("reply:ip", ip_hash, settings.rate_limit_reply_ip_per_minute, 60),
     )
+    await write_pause.ensure_can_write(redis_client, my_ids)
     verdict = await _moderate(body.content, moderator, blocklist_store, redis_client)
 
     reply = ss.reply_record(post_id, body.content, anon_id)

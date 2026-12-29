@@ -74,7 +74,7 @@ object LiveStars {
         return if (kept.size == stars.size) stars else kept
     }
 
-    /** 차단한 사람의 별을 서버가 빼기 전까지 화면에서 바로 지울 때 씁니다. */
+    /** 숨긴 별을 서버가 빼기 전까지 화면에서 바로 지울 때 씁니다. */
     fun remove(stars: List<LiveStar>, id: String): List<LiveStar> {
         val kept = stars.filter { it.id != id }
         return if (kept.size == stars.size) stars else kept

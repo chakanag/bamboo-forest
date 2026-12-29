@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import Pending from "@/components/Pending";
-import PolicyChange from "@/components/PolicyChange";
+import PolicyChange, { NextPolicyChange } from "@/components/PolicyChange";
 import SiteFooter from "@/components/SiteFooter";
 import { DEFAULTS, PENDING } from "@/lib/legal";
 import { APP_NAME, APP_NAME_KO } from "@/lib/site";
@@ -22,6 +22,11 @@ export default function TermsPage() {
       <p className="muted">
         시행일: <Pending value={PENDING.termsEffectiveDate} label="시행일" />
       </p>
+
+      <NextPolicyChange>
+        제6조(별 관리)에 한 항목을 더합니다. &quot;운영자는 제5조를 어긴 글을 쓴 사람이 30일까지 정한 기간 동안 새 별과
+        이야기를 쓰지 못하게 할 수 있습니다. 이때 언제까지인지 화면에 알립니다.&quot;
+      </NextPolicyChange>
 
       <PolicyChange>
         선택 가입이 생겼습니다. 제2조(계정), 제3조(가입, 복구 코드, 탈퇴), 제4조(탈퇴할 때 별), 제5조(다른 사람의 계정)가

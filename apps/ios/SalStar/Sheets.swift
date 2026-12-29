@@ -29,7 +29,7 @@ struct StarSheet: View {
             Divider()
             HStack {
                 Button("신고하기") { confirmReport = true }.disabled(model.busy)
-                Button("이 사람 글 안 보기") { confirmBlock = true }.disabled(model.busy)
+                Button("이 글 안 보기") { confirmBlock = true }.disabled(model.busy)
             }
             .font(.callout)
             Spacer(minLength: 0)
@@ -40,10 +40,10 @@ struct StarSheet: View {
         } message: {
             Text("괴롭힘, 혐오, 개인정보, 불법적인 내용이면 신고해 주세요. 신고가 쌓이면 별이 가려지고 운영자가 살펴봐요.")
         }
-        .confirmationDialog("이 사람의 별을 안 볼까요?", isPresented: $confirmBlock, titleVisibility: .visible) {
+        .confirmationDialog("이 별을 안 볼까요?", isPresented: $confirmBlock, titleVisibility: .visible) {
             Button("안 보기", role: .destructive) { model.block(star) }
         } message: {
-            Text("이 별을 쓴 사람의 별이 앞으로 내 우주에 뜨지 않아요. 상대에게는 알리지 않고, 설정에서 언제든 풀 수 있어요.")
+            Text("이 별이 내 우주에서 사라져요. 상대에게는 알리지 않고, 설정에서 언제든 다시 볼 수 있어요. 괴롭히는 글이면 신고도 해 주세요. 운영자가 쓴 사람의 글쓰기를 멈출 수 있어요.")
         }
     }
 }
@@ -81,9 +81,9 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("차단") {
-                    Text("차단한 사람 \(model.blockedCount.map(String.init) ?? "…")명")
-                    Button("차단 모두 풀기") { model.clearBlocks() }
+                Section("숨긴 글") {
+                    Text("숨긴 글 \(model.blockedCount.map(String.init) ?? "…")개")
+                    Button("숨긴 글 모두 다시 보기") { model.clearBlocks() }
                         .disabled(model.busy || (model.blockedCount ?? 0) == 0)
                 }
                 Section {
@@ -101,7 +101,7 @@ struct SettingsView: View {
             .confirmationDialog("익명 ID를 새로 시작할까요?", isPresented: $confirmReset, titleVisibility: .visible) {
                 Button("새로 시작", role: .destructive) { model.resetIdentity() }
             } message: {
-                Text("이 기기에서 쓴 별, 공감, 차단 기록과 더는 이어지지 않아요. 이미 띄운 별은 수명이 다하면 사라져요.")
+                Text("이 기기에서 쓴 별, 공감, 숨긴 글 기록과 더는 이어지지 않아요. 이미 띄운 별은 수명이 다하면 사라져요.")
             }
         }
     }

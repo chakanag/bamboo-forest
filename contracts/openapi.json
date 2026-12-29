@@ -318,6 +318,67 @@
         "title": "AnonTokenResponse",
         "type": "object"
       },
+      "AuthorPause": {
+        "description": "걸려 있는 쓰기 멈춤. 누구인지(익명 ID)는 싣지 않습니다.",
+        "properties": {
+          "by": {
+            "title": "By",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "until": {
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "note",
+          "by",
+          "created_at",
+          "until"
+        ],
+        "title": "AuthorPause",
+        "type": "object"
+      },
+      "AuthorPauseCreate": {
+        "description": "이 글을 쓴 사람의 쓰기 멈춤",
+        "properties": {
+          "days": {
+            "default": 7,
+            "description": "멈출 날 수",
+            "enum": [
+              1,
+              7,
+              30
+            ],
+            "title": "Days",
+            "type": "integer"
+          },
+          "note": {
+            "default": "",
+            "description": "운영 메모 (이유)",
+            "maxLength": 200,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "title": "AuthorPauseCreate",
+        "type": "object"
+      },
       "BetaInfo": {
         "description": "웹이 처음 열릴 때 보는 설정: 베타 초대 코드, 선택 가입",
         "properties": {
@@ -4025,6 +4086,82 @@
         ]
       }
     },
+    "/api/v1/admin/pauses": {
+      "get": {
+        "description": "걸려 있는 쓰기 멈춤 (기한이 가까운 것 먼저)",
+        "operationId": "list_pauses_api_v1_admin_pauses_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AuthorPause"
+                  },
+                  "title": "Response List Pauses Api V1 Admin Pauses Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "List Pauses",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/pauses/{pause_id}": {
+      "delete": {
+        "description": "쓰기 멈춤 풀기",
+        "operationId": "lift_pause_api_v1_admin_pauses__pause_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pause_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Pause Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "없음 (이미 풀렸거나 기한이 지남)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Lift Pause",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/session": {
       "get": {
         "description": "지금 세션 확인",
@@ -4302,6 +4439,71 @@
         ]
       }
     },
+    "/api/v1/admin/stars/{post_id}/pause-author": {
+      "post": {
+        "description": "이 별을 쓴 사람의 쓰기를 멈춥니다. 별은 그대로 둡니다.",
+        "operationId": "pause_star_author_api_v1_admin_stars__post_id__pause_author_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Post Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthorPauseCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorPause"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "글이 없음 (사라졌거나 지워짐)"
+          },
+          "409": {
+            "description": "작성자 기록이 없음"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Pause Star Author",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/stars/{post_id}/replies": {
       "get": {
         "description": "별에 이어 쓴 이야기 (가려진 이야기도 본문을 보여 줍니다)",
@@ -4413,6 +4615,81 @@
         ]
       }
     },
+    "/api/v1/admin/stars/{post_id}/replies/{reply_id}/pause-author": {
+      "post": {
+        "description": "이 이야기를 쓴 사람의 쓰기를 멈춥니다. 이야기는 그대로 둡니다.",
+        "operationId": "pause_reply_author_api_v1_admin_stars__post_id__replies__reply_id__pause_author_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Post Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "reply_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Reply Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthorPauseCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorPause"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "글이 없음 (사라졌거나 지워짐)"
+          },
+          "409": {
+            "description": "작성자 기록이 없음"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Pause Reply Author",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/auth/anonymous": {
       "post": {
         "description": "익명 토큰 발급. 기기에 저장해 두고 Authorization: Bearer 헤더로 보내세요.",
@@ -4499,7 +4776,7 @@
     },
     "/api/v1/blocks": {
       "delete": {
-        "description": "차단을 모두 풉니다.",
+        "description": "숨긴 글을 모두 다시 봅니다.",
         "operationId": "clear_blocks_api_v1_blocks_delete",
         "responses": {
           "200": {
@@ -4524,7 +4801,7 @@
         ]
       },
       "get": {
-        "description": "차단한 사람 수",
+        "description": "숨긴 글 수",
         "operationId": "get_blocks_api_v1_blocks_get",
         "responses": {
           "200": {
@@ -4679,7 +4956,7 @@
     },
     "/api/v1/posts/": {
       "get": {
-        "description": "살아 있는 별 목록 (최신순). 토큰이 있으면 차단한 사람의 별은 뺍니다.",
+        "description": "살아 있는 별 목록 (최신순). 토큰이 있으면 내가 숨긴 별은 뺍니다.",
         "operationId": "get_posts_api_v1_posts__get",
         "parameters": [
           {
@@ -4772,6 +5049,9 @@
             },
             "description": "모더레이션으로 거절됨"
           },
+          "403": {
+            "description": "쓰기가 잠시 멈춰 있음 (detail.code가 WRITING_PAUSED)"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -4806,7 +5086,7 @@
     },
     "/api/v1/posts/permanent": {
       "get": {
-        "description": "영원히 남는 별 목록 (별자리, 최근 승격순). 토큰이 있으면 차단한 사람의 별은 뺍니다.",
+        "description": "영원히 남는 별 목록 (별자리, 최근 승격순). 토큰이 있으면 내가 숨긴 별은 뺍니다.",
         "operationId": "get_permanent_posts_api_v1_posts_permanent_get",
         "parameters": [
           {
@@ -4868,7 +5148,7 @@
     },
     "/api/v1/posts/ranking/{rank_type}": {
       "get": {
-        "description": "살아 있는 별의 조회수·공감수 랭킹. 토큰이 있으면 차단한 사람의 별은 뺍니다.",
+        "description": "살아 있는 별의 조회수·공감수 랭킹. 토큰이 있으면 내가 숨긴 별은 뺍니다.",
         "operationId": "get_ranking_api_v1_posts_ranking__rank_type__get",
         "parameters": [
           {
@@ -4983,7 +5263,7 @@
     },
     "/api/v1/posts/{post_id}/block": {
       "post": {
-        "description": "이 별을 쓴 사람의 별과 이야기를 앞으로 목록·랭킹·실시간 스트림에서 보지 않습니다.",
+        "description": "이 별 하나를 앞으로 목록·랭킹·실시간 스트림에서 보지 않습니다.",
         "operationId": "block_author_api_v1_posts__post_id__block_post",
         "parameters": [
           {
@@ -5008,7 +5288,7 @@
             "description": "Successful Response"
           },
           "400": {
-            "description": "내 별이거나 상한 초과"
+            "description": "내 별임"
           },
           "404": {
             "description": "별이 없음"
@@ -5465,6 +5745,9 @@
             },
             "description": "모더레이션으로 거절됨"
           },
+          "403": {
+            "description": "쓰기가 잠시 멈춰 있음 (detail.code가 WRITING_PAUSED)"
+          },
           "404": {
             "description": "별이 없음 (사라졌을 수 있음)"
           },
@@ -5505,7 +5788,7 @@
     },
     "/api/v1/posts/{post_id}/replies/{reply_id}/block": {
       "post": {
-        "description": "이 이야기를 쓴 사람의 별과 이야기를 앞으로 보지 않습니다.",
+        "description": "이 이야기 하나를 앞으로 보지 않습니다.",
         "operationId": "block_reply_author_api_v1_posts__post_id__replies__reply_id__block_post",
         "parameters": [
           {
@@ -5539,7 +5822,7 @@
             "description": "Successful Response"
           },
           "400": {
-            "description": "내 이야기거나 상한 초과"
+            "description": "내 이야기임"
           },
           "404": {
             "description": "이야기가 없음"

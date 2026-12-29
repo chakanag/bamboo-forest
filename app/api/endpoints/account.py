@@ -258,12 +258,7 @@ async def _sign_in(
         linked = await accounts.link_identity(account_id, anon_id)
         if linked:
             account = await accounts.get_account(account_id)
-            await block_store.move(
-                redis_client,
-                anon_id,
-                account["main_anon_id"],
-                await accounts.identities_with(anon_id),
-            )
+            await block_store.move(redis_client, anon_id, account["main_anon_id"])
     token = new_session_token()
     await accounts.create_session(account_id, hash_session_token(token))
     return SessionIssued(token=token, linked_device=linked)

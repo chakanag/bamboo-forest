@@ -125,6 +125,19 @@ describe("금칙어 요청", () => {
     ]);
   });
 
+  it("쓰기 멈춤·목록·풀기", async () => {
+    const { admin, fetchMock } = client();
+    await admin.pauseAuthor("post_a", 7, "괴롭힘");
+    await admin.listPauses();
+    await admin.liftPause("pause_1");
+    const calls = fetchMock.mock.calls.map(([url, init]) => [init.method ?? "GET", url, init.body]);
+    expect(calls).toEqual([
+      ["POST", "http://api/api/v1/admin/stars/post_a/pause-author", JSON.stringify({ days: 7, note: "괴롭힘" })],
+      ["GET", "http://api/api/v1/admin/pauses", undefined],
+      ["DELETE", "http://api/api/v1/admin/pauses/pause_1", undefined],
+    ]);
+  });
+
   it("중복(409)은 서버 문구 그대로", async () => {
     const fetchMock = vi.fn().mockResolvedValue(json(409, { detail: "같은 금칙어가 이미 있어요." }));
     const admin = createAdminClient({

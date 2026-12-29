@@ -180,7 +180,7 @@ private fun StarSheet(live: LiveStar, now: Long, busy: Boolean, vm: StarsViewMod
         HorizontalDivider()
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(enabled = !busy, onClick = { confirm = "report" }) { Text("신고하기") }
-            TextButton(enabled = !busy, onClick = { confirm = "block" }) { Text("이 사람 글 안 보기") }
+            TextButton(enabled = !busy, onClick = { confirm = "block" }) { Text("이 글 안 보기") }
         }
     }
     when (confirm) {
@@ -193,8 +193,8 @@ private fun StarSheet(live: LiveStar, now: Long, busy: Boolean, vm: StarsViewMod
         )
         "block" -> AlertDialog(
             onDismissRequest = { confirm = null },
-            title = { Text("이 사람의 별을 안 볼까요?") },
-            text = { Text("이 별을 쓴 사람의 별이 앞으로 내 우주에 뜨지 않아요. 상대에게는 알리지 않고, 설정에서 언제든 풀 수 있어요.") },
+            title = { Text("이 별을 안 볼까요?") },
+            text = { Text("이 별이 내 우주에서 사라져요. 상대에게는 알리지 않고, 설정에서 언제든 다시 볼 수 있어요. 괴롭히는 글이면 신고도 해 주세요. 운영자가 쓴 사람의 글쓰기를 멈출 수 있어요.") },
             confirmButton = { TextButton(onClick = { confirm = null; vm.block(star) }) { Text("안 보기") } },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("취소") } },
         )
@@ -235,8 +235,8 @@ private fun SettingsSheet(blockedCount: Int?, busy: Boolean, vm: StarsViewModel)
     ) {
         Text("설정", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(8.dp))
-        Text("차단한 사람 ${blockedCount ?: "…"}명", style = MaterialTheme.typography.bodyMedium)
-        TextButton(enabled = !busy && (blockedCount ?: 0) > 0, onClick = vm::clearBlocks) { Text("차단 모두 풀기") }
+        Text("숨긴 글 ${blockedCount ?: "…"}개", style = MaterialTheme.typography.bodyMedium)
+        TextButton(enabled = !busy && (blockedCount ?: 0) > 0, onClick = vm::clearBlocks) { Text("숨긴 글 모두 다시 보기") }
         HorizontalDivider()
         Text("살별은 가입 없이 기기마다 익명 ID 하나로 써요.", style = MaterialTheme.typography.bodySmall, color = Dim)
         TextButton(onClick = { confirmReset = true }) { Text("익명 ID 새로 시작하기") }
@@ -251,7 +251,7 @@ private fun SettingsSheet(blockedCount: Int?, busy: Boolean, vm: StarsViewModel)
         AlertDialog(
             onDismissRequest = { confirmReset = false },
             title = { Text("익명 ID를 새로 시작할까요?") },
-            text = { Text("이 기기에서 쓴 별, 공감, 차단 기록과 더는 이어지지 않아요. 이미 띄운 별은 수명이 다하면 사라져요.") },
+            text = { Text("이 기기에서 쓴 별, 공감, 숨긴 글 기록과 더는 이어지지 않아요. 이미 띄운 별은 수명이 다하면 사라져요.") },
             confirmButton = { TextButton(onClick = { confirmReset = false; vm.resetIdentity() }) { Text("새로 시작") } },
             dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("취소") } },
         )

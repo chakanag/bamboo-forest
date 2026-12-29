@@ -627,7 +627,7 @@ def test_file_store_survives_restart(tmp_path):
 
 
 class TestBlocksAndAccounts:
-    """차단 목록과 계정이 만나는 곳"""
+    """숨긴 글 목록과 계정이 만나는 곳"""
 
     @staticmethod
     def block(client, headers, star_id):
@@ -653,8 +653,8 @@ class TestBlocksAndAccounts:
         assert self.count(client, session) == self.count(client, second) == 2
         listed = [p["id"] for p in client.get("/api/v1/posts/", headers=second).json()["posts"]]
         assert troll_star not in listed and other_star not in listed
-        assert not sync_redis.exists(f"blocks:{anon_of(laptop)}")
-        assert sync_redis.ttl(f"blocks:{anon_of(phone)}") > 0
+        assert not sync_redis.exists(f"hidden:{anon_of(laptop)}")
+        assert sync_redis.ttl(f"hidden:{anon_of(phone)}") > 0
 
     def test_login_without_linking_leaves_blocks_on_device(self, client, new_user):
         phone, laptop, troll = new_user(), new_user(), new_user()
@@ -664,25 +664,23 @@ class TestBlocksAndAccounts:
         assert self.count(client, session) == 0
         assert self.count(client, laptop) == 1
 
-    def test_my_other_device_is_never_blocked(self, client, new_user):
+    def test_cannot_hide_star_from_my_other_device(self, client, new_user):
         phone, laptop = new_user(), new_user()
         laptop_star = write_star(client, laptop)
-        # 잇기 전에 서로 차단해 두었어도, 이어지면 내 별이 다시 보입니다.
-        assert self.block(client, phone, laptop_star).status_code == 200
         session, code, _ = signup(client, phone)
         code_login(client, code, laptop)
-        assert self.count(client, session) == 0
         assert self.block(client, session, laptop_star).status_code == 400
 
     @pytest.mark.parametrize("stars", ["delete", "keep"])
-    def test_leaving_clears_blocks_both_ways(self, client, new_user, sync_redis, stars):
+    def test_leaving_clears_my_list(self, client, new_user, sync_redis, stars):
         me, troll, hater = new_user(), new_user(), new_user()
         self.block(client, me, write_star(client, troll))
-        self.block(client, hater, write_star(client, me))
-        self.block(client, hater, write_star(client, troll))
+        # 비우기 전까지 남아 있을 수 있는 예전 방식의 목록에서도 내 ID가 빠집니다.
+        sync_redis.sadd(f"blocks:{anon_of(me)}", anon_of(troll))
+        sync_redis.sadd(f"blocks:{anon_of(hater)}", anon_of(me), anon_of(troll))
         session, _, _ = signup(client, me)
         res = client.request("DELETE", A, params={"stars": stars}, headers=session)
         assert res.status_code in (200, 204), res.text
+        assert not sync_redis.exists(f"hidden:{anon_of(me)}")
         assert not sync_redis.exists(f"blocks:{anon_of(me)}")
-        # 남의 목록에서는 내 ID만 빠지고 나머지는 그대로입니다.
         assert sync_redis.smembers(f"blocks:{anon_of(hater)}") == {anon_of(troll)}

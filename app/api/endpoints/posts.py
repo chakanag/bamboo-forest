@@ -19,6 +19,7 @@ from app.api.deps import (
     client_ip_hash,
     get_blocklist_store,
     get_star_store,
+    my_anon_ids,
     optional_anon,
     require_anon,
     star_id_param,
@@ -40,6 +41,7 @@ from app.services import events
 from app.services import ip_quota
 from app.services import metrics
 from app.services import star_systems
+from app.services import write_pause
 from app.services import redis_service as rs
 from app.services.ai_service import AIService
 from app.services.blocklist_store import BlocklistStore
@@ -83,6 +85,7 @@ async def _reaction_limit(redis_client: redis.Redis, anon_id: str) -> None:
     status_code=status.HTTP_201_CREATED,
     responses={
         400: {"model": ContentRejectedResponse, "description": "모더레이션으로 거절됨"},
+        403: {"description": "쓰기가 잠시 멈춰 있음 (detail.code가 WRITING_PAUSED)"},
         503: {"model": ContentRejectedResponse, "description": "모더레이션을 할 수 없어 거절됨"},
     },
 )
@@ -90,6 +93,7 @@ async def create_post(
     background_tasks: BackgroundTasks,
     post: PostCreate,
     anon_id: str = Depends(require_anon),
+    my_ids: frozenset[str] = Depends(my_anon_ids),
     ip_hash: str = Depends(client_ip_hash),
     redis_client: redis.Redis = Depends(get_redis),
     moderator: Moderator = Depends(get_moderator),
@@ -105,6 +109,7 @@ async def create_post(
         Rule("post:h", anon_id, settings.rate_limit_post_per_hour, 3600),
         Rule("post:ip", ip_hash, settings.rate_limit_post_ip_per_minute, 60),
     )
+    await write_pause.ensure_can_write(redis_client, my_ids)
 
     verdict = await moderator.check(
         post.content, blocklist_store=blocklist_store, redis_client=redis_client
@@ -156,15 +161,14 @@ async def get_posts(
     anon_id: Optional[str] = Depends(optional_anon),
     redis_client: redis.Redis = Depends(get_redis),
 ):
-    """살아 있는 별 목록 (최신순). 토큰이 있으면 차단한 사람의 별은 뺍니다."""
+    """살아 있는 별 목록 (최신순). 토큰이 있으면 내가 숨긴 별은 뺍니다."""
     try:
         per_page = min(per_page, 100)  # 최대 100개 제한
         result = await RedisService(redis_client).get_active_posts(page, per_page)
-        blocked = await block_store.blocked_authors(redis_client, anon_id)
-        if blocked:
+        hidden = await block_store.hidden_items(redis_client, anon_id)
+        if hidden:
             posts = result["posts"]
-            authors = await block_store.live_authors(redis_client, [p["id"] for p in posts])
-            kept = block_store.drop_blocked(posts, authors, blocked)
+            kept = block_store.drop_hidden(posts, hidden)
             result = {**result, "posts": kept, "total": result["total"] - (len(posts) - len(kept))}
         return PostListResponse(**result)
 
@@ -181,14 +185,13 @@ async def get_permanent_posts(
     redis_client: redis.Redis = Depends(get_redis),
     store: StarStore = Depends(get_star_store),
 ):
-    """영원히 남는 별 목록 (별자리, 최근 승격순). 토큰이 있으면 차단한 사람의 별은 뺍니다."""
+    """영원히 남는 별 목록 (별자리, 최근 승격순). 토큰이 있으면 내가 숨긴 별은 뺍니다."""
     try:
         per_page = min(per_page, 100)
         stars, total = await store.list_stars(page, per_page)
-        blocked = await block_store.blocked_authors(redis_client, anon_id)
-        if blocked:
-            authors = {s["id"]: s.get("author_id") for s in stars if s.get("author_id")}
-            kept = block_store.drop_blocked(stars, authors, blocked)
+        hidden = await block_store.hidden_items(redis_client, anon_id)
+        if hidden:
+            kept = block_store.drop_hidden(stars, hidden)
             total -= len(stars) - len(kept)
             stars = kept
         return PostListResponse(
@@ -526,15 +529,14 @@ async def get_ranking(
     anon_id: Optional[str] = Depends(optional_anon),
     redis_client: redis.Redis = Depends(get_redis),
 ):
-    """살아 있는 별의 조회수·공감수 랭킹. 토큰이 있으면 차단한 사람의 별은 뺍니다."""
+    """살아 있는 별의 조회수·공감수 랭킹. 토큰이 있으면 내가 숨긴 별은 뺍니다."""
     try:
         limit = min(limit, 50)  # 최대 50개 제한
         ranking = await RedisService(redis_client).get_ranking(rank_type, limit)
         posts = [item["post"] for item in ranking]
-        blocked = await block_store.blocked_authors(redis_client, anon_id)
-        if blocked:
-            authors = await block_store.live_authors(redis_client, [p["id"] for p in posts])
-            posts = block_store.drop_blocked(posts, authors, blocked)
+        posts = block_store.drop_hidden(
+            posts, await block_store.hidden_items(redis_client, anon_id)
+        )
         return [PostResponse(**post) for post in posts]
 
     except Exception:

@@ -9,6 +9,10 @@
   권리 침해 신고, 불법 정보처럼 신고 수를 기다릴 수 없을 때 씁니다. 살아 있는 별과
   영원히 남는 별 모두 본문과 반응 기록까지 지웁니다(되돌릴 수 없음).
 
+- POST /api/v1/admin/stars/{id}/pause-author (이야기는 .../replies/{reply_id}/pause-author):
+  이 글을 쓴 사람이 정한 날까지 새 글을 쓰지 못하게 합니다. 올라온 글은 그대로 둡니다.
+- GET /api/v1/admin/pauses, DELETE /api/v1/admin/pauses/{id}: 걸려 있는 멈춤 보기와 풀기.
+
 금칙어가 바뀌면 Redis의 버전 값을 올려 모든 API 프로세스가 다음 글부터 새 목록으로
 검사합니다.
 """
@@ -29,6 +33,8 @@ from app.schemas.admin import (
     AdminSessionResponse,
     AdminStar,
     AdminStarListResponse,
+    AuthorPause,
+    AuthorPauseCreate,
     BlockedWord,
     BlockedWordCreate,
     BlockedWordEventListResponse,
@@ -38,6 +44,7 @@ from app.schemas.admin import (
 from app.schemas.system import AdminReply
 from app.services import events
 from app.services import star_systems
+from app.services import write_pause
 from app.services.blocklist_store import BlocklistStore, DuplicateWordError
 from app.services.moderation import Moderator, bump_blocklist_version, get_moderator, normalize
 from app.services.rate_limit import Rule, enforce
@@ -379,4 +386,91 @@ async def delete_reply(
         if not star_systems.is_system(int(star["planets"])):
             await events.publish(redis_client, events.COSMOS_UPDATED, {})
     logger.info(f"관리자 이야기 삭제 {post_id}/{reply_id} ({admin.name})")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+NO_AUTHOR_DETAIL = "작성자 기록이 없는 글이에요. 탈퇴한 사람이 남긴 글일 수 있어요."
+_PAUSE_RESPONSES = {
+    404: {"description": "글이 없음 (사라졌거나 지워짐)"},
+    409: {"description": "작성자 기록이 없음"},
+}
+
+
+async def _pause(
+    redis_client: redis.Redis, author: Optional[str], body: AuthorPauseCreate, admin: AdminSession
+) -> AuthorPause:
+    if not author:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NO_AUTHOR_DETAIL)
+    record = await write_pause.create(redis_client, author, body.days, body.note, admin.name)
+    logger.info(f"관리자 쓰기 멈춤 {record['id']} {body.days}일 ({admin.name})")
+    return AuthorPause(**record)
+
+
+@router.post(
+    "/stars/{post_id}/pause-author",
+    response_model=AuthorPause,
+    status_code=status.HTTP_201_CREATED,
+    responses=_PAUSE_RESPONSES,
+)
+async def pause_star_author(
+    body: AuthorPauseCreate,
+    post_id: str = Path(..., pattern=STAR_ID_PATTERN),
+    admin: AdminSession = Depends(require_admin),
+    redis_client: redis.Redis = Depends(get_redis),
+    store: StarStore = Depends(get_star_store),
+):
+    """이 별을 쓴 사람의 쓰기를 멈춥니다. 별은 그대로 둡니다."""
+    author, _ = await star_systems.star_author(redis_client, store, post_id)
+    if not author and await star_systems.find_star(RedisService(redis_client), store, post_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=STAR_NOT_FOUND_DETAIL)
+    return await _pause(redis_client, author, body, admin)
+
+
+@router.post(
+    "/stars/{post_id}/replies/{reply_id}/pause-author",
+    response_model=AuthorPause,
+    status_code=status.HTTP_201_CREATED,
+    responses=_PAUSE_RESPONSES,
+)
+async def pause_reply_author(
+    body: AuthorPauseCreate,
+    post_id: str = Path(..., pattern=STAR_ID_PATTERN),
+    reply_id: str = Path(..., pattern=STAR_ID_PATTERN),
+    admin: AdminSession = Depends(require_admin),
+    redis_client: redis.Redis = Depends(get_redis),
+    store: StarStore = Depends(get_star_store),
+):
+    """이 이야기를 쓴 사람의 쓰기를 멈춥니다. 이야기는 그대로 둡니다."""
+    _, replies = await star_systems.star_author(redis_client, store, post_id)
+    reply = next((r for r in replies if r["id"] == reply_id), None)
+    if reply is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=REPLY_NOT_FOUND_DETAIL)
+    return await _pause(redis_client, reply.get("author_id"), body, admin)
+
+
+@router.get("/pauses", response_model=list[AuthorPause])
+async def list_pauses(
+    _: AdminSession = Depends(require_admin),
+    redis_client: redis.Redis = Depends(get_redis),
+):
+    """걸려 있는 쓰기 멈춤 (기한이 가까운 것 먼저)"""
+    return await write_pause.list_all(redis_client)
+
+
+@router.delete(
+    "/pauses/{pause_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={404: {"description": "없음 (이미 풀렸거나 기한이 지남)"}},
+)
+async def lift_pause(
+    pause_id: str = Path(..., pattern=STAR_ID_PATTERN),
+    admin: AdminSession = Depends(require_admin),
+    redis_client: redis.Redis = Depends(get_redis),
+):
+    """쓰기 멈춤 풀기"""
+    if not await write_pause.lift(redis_client, pause_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="이미 풀렸거나 기한이 지난 멈춤이에요."
+        )
+    logger.info(f"관리자 쓰기 멈춤 풀기 {pause_id} ({admin.name})")
     return Response(status_code=status.HTTP_204_NO_CONTENT)

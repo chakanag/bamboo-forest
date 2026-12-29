@@ -26,6 +26,16 @@ export const POLICY_CHANGE = {
   summary: "이제 가입하면 다른 기기에서도 내 별을 이어 볼 수 있어요. 가입은 선택이에요.",
 };
 
+/**
+ * 곧 바뀌는 내용. 두 문서가 "시행 7일 전부터 화면에 알린다"고 약속했으므로, 시행일은 이 내용이 서비스에
+ * 올라간 날부터 7일 뒤여야 합니다. 운영자는 시행일 전에 "쓰기 멈춤"을 쓰지 않습니다.
+ */
+export const NEXT_POLICY_CHANGE = {
+  startsAt: "2027-01-06T00:00:00+09:00",
+  date: "2027년 1월 6일",
+  summary: "운영자가 약관을 어긴 글을 쓴 사람의 새 글 쓰기를 정한 기간 동안 멈출 수 있게 돼요.",
+};
+
 /** 개인정보처리방침 시행일 */
 export const PRIVACY_EFFECTIVE_DATE = POLICY_CHANGE.date;
 

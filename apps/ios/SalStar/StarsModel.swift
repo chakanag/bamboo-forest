@@ -125,7 +125,7 @@ final class StarsModel {
         act { try await self.api.report(star.id).message ?? "신고했어요. 운영자가 살펴볼게요." }
     }
 
-    /// 이 별을 쓴 사람의 별을 앞으로 보지 않습니다.
+    /// 이 별 하나를 앞으로 보지 않습니다.
     func block(_ star: Star) {
         act {
             let r = try await self.api.blockAuthor(star.id)
@@ -134,7 +134,7 @@ final class StarsModel {
             self.blockedCount = r.blockedCount
             self.refresh()
             self.restartLive()
-            return r.message ?? "이 사람의 별은 이제 보이지 않아요."
+            return r.message ?? "이 글은 이제 보이지 않아요."
         }
     }
 
@@ -176,7 +176,7 @@ final class StarsModel {
             self.blockedCount = 0
             self.refresh()
             self.restartLive()
-            return r.cleared > 0 ? "차단을 모두 풀었어요." : "차단한 사람이 없어요."
+            return r.cleared > 0 ? "숨긴 글을 모두 다시 보여요." : "숨긴 글이 없어요."
         }
     }
 

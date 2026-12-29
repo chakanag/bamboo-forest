@@ -72,6 +72,26 @@ export interface AdminStar {
   ttl_seconds: number;
 }
 
+export interface AdminReply {
+  id: string;
+  star_id: string;
+  content: string;
+  created_at: string;
+  reports: number;
+  status: string;
+}
+
+/** 걸려 있는 쓰기 멈춤. 누구인지는 서버가 알려 주지 않습니다. */
+export interface AuthorPause {
+  id: string;
+  note: string;
+  by: string;
+  created_at: string;
+  until: string;
+}
+
+export type PauseDays = 1 | 7 | 30;
+
 export interface AdminStarList {
   stars: AdminStar[];
   total: number;
@@ -335,6 +355,26 @@ export function createAdminClient({
 
     /** 별을 본문과 반응 기록까지 지웁니다. 되돌릴 수 없습니다. */
     deleteStar: (id: string) => request<null>(starPath(id), { method: "DELETE" }),
+
+    /** 이 별을 쓴 사람이 days일 동안 새 글을 쓰지 못하게 합니다. */
+    pauseAuthor: (id: string, days: PauseDays, note = "") =>
+      request<AuthorPause>(`${starPath(id)}/pause-author`, {
+        method: "POST",
+        body: JSON.stringify({ days, note }),
+      }),
+
+    listStories: (starId: string) => request<AdminReply[]>(`${starPath(starId)}/replies`),
+
+    pauseStoryAuthor: (starId: string, storyId: string, days: PauseDays, note = "") =>
+      request<AuthorPause>(
+        `${starPath(starId)}/replies/${encodeURIComponent(storyId)}/pause-author`,
+        { method: "POST", body: JSON.stringify({ days, note }) },
+      ),
+
+    listPauses: () => request<AuthorPause[]>("/api/v1/admin/pauses"),
+
+    liftPause: (id: string) =>
+      request<null>(`/api/v1/admin/pauses/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
     listInvites: () => request<{ invites: Invite[] }>("/api/v1/admin/invites"),
 

@@ -146,14 +146,14 @@ class StarsViewModel(
         r.message ?: "신고했어요. 운영자가 살펴볼게요."
     }
 
-    /** 이 별을 쓴 사람의 별을 앞으로 보지 않습니다. 화면에서는 이 별을 바로 지우고 목록을 다시 받습니다. */
+    /** 이 별 하나를 앞으로 보지 않습니다. 화면에서는 이 별을 바로 지우고 목록을 다시 받습니다. */
     fun block(star: Star) = act {
         val r = api.blockAuthor(star.id)
         _state.update { it.copy(selected = null, stars = LiveStars.remove(it.stars, star.id), blockedCount = r.blockedCount) }
         refresh()
-        // 스트림을 새 토큰·차단 목록으로 다시 붙입니다.
+        // 스트림을 새 토큰·숨긴 글 목록으로 다시 붙입니다.
         stopLive(); startLive()
-        r.message ?: "이 사람의 별은 이제 보이지 않아요."
+        r.message ?: "이 글은 이제 보이지 않아요."
     }
 
     fun create(content: String, onDone: () -> Unit) = act {
@@ -201,7 +201,7 @@ class StarsViewModel(
         _state.update { it.copy(blockedCount = 0) }
         refresh()
         stopLive(); startLive()
-        if (r.cleared > 0) "차단을 모두 풀었어요." else "차단한 사람이 없어요."
+        if (r.cleared > 0) "숨긴 글을 모두 다시 보여요." else "숨긴 글이 없어요."
     }
 
     fun resetIdentity() {

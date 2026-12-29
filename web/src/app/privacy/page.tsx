@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import Pending from "@/components/Pending";
-import PolicyChange from "@/components/PolicyChange";
+import PolicyChange, { NextPolicyChange } from "@/components/PolicyChange";
 import SiteFooter from "@/components/SiteFooter";
 import { DEFAULTS, PENDING, PRIVACY_EFFECTIVE_DATE, PRIVACY_OFFICER } from "@/lib/legal";
 import { APP_NAME, APP_NAME_KO } from "@/lib/site";
@@ -44,10 +44,10 @@ const ROWS: [string, string, string, React.ReactNode][] = [
     "선이 끊기거나 둘 중 한 별이 사라지거나 지워지면 삭제",
   ],
   [
-    "차단 목록 (차단한 사람과 차단당한 사람의 익명 ID)",
-    "앱에서 어떤 사람의 글을 안 보기로 할 때",
-    "차단한 사람의 별과 이야기를 가리기",
-    "차단을 풀거나 탈퇴하면 즉시 삭제, 마지막으로 차단한 날부터 1년 뒤 자동 삭제",
+    "숨긴 글 목록 (숨긴 사람의 익명 ID, 숨긴 별·이야기의 ID와 시각)",
+    "앱에서 어떤 글을 안 보기로 할 때",
+    "숨긴 별과 이야기를 가리기",
+    "숨긴 글을 다시 보거나 탈퇴하면 즉시 삭제, 마지막으로 숨긴 날부터 1년 뒤 자동 삭제",
   ],
   [
     "계정(선택 가입): 임의의 계정 식별값, 이어진 익명 ID와 이은 시각, 패스키 공개 키와 식별값, 패스키 동기화 여부, 복구 코드를 되돌릴 수 없게 바꾼 값(해시), 가입·패스키 등록·복구 코드 발급·마지막 패스키 사용 시각",
@@ -98,6 +98,12 @@ export default function PrivacyPage() {
       </Link>
       <h1>개인정보처리방침</h1>
       <p className="muted">시행일: {PRIVACY_EFFECTIVE_DATE}</p>
+
+      <NextPolicyChange>
+        제1조에 &quot;쓰기 멈춤 기록&quot;을 더합니다. 운영자가 약관을 어긴 글을 쓴 사람의 새 글 쓰기를 멈출 때 그 사람의
+        익명 ID, 기한, 운영자 메모, 멈춘 시각이 생기고, 약관을 어긴 글이 이어지는 것을 막는 데만 쓰며, 기한이 되거나
+        운영자가 풀거나 탈퇴하면 지웁니다.
+      </NextPolicyChange>
 
       <PolicyChange>
         선택 가입이 생기면서 계정과 로그인 상태 정보를, 앱에 차단 기능이 생기면서 차단 목록을 새로 처리합니다. 제1조(차단
@@ -203,7 +209,7 @@ export default function PrivacyPage() {
         <li>
           탈퇴하면 계정, 패스키 공개 키, 로그인 상태를 바로 지웁니다. 띄운 별과 쓴 이야기는 이용자가 고른 대로 모두 지우거나,
           글은 남기고 작성자 기록(익명 ID)만 지웁니다. 어느 쪽이든 공감·신고·조회 기록에서도 익명 ID를 지우고 숫자만 남깁니다.
-          내 차단 목록을 지우고, 다른 사람의 차단 목록에서도 내 익명 ID를 뺍니다.
+          내가 숨긴 글 목록도 지웁니다.
           백업 파일에서는 위와 같은 기간 안에 지워집니다.
         </li>
         <li>전자 파일은 되살릴 수 없는 방법으로 지웁니다.</li>

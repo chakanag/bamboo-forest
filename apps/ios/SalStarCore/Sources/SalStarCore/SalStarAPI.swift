@@ -23,8 +23,8 @@ public final class MemoryTokenStore: TokenStore, @unchecked Sendable {
 
 /// SalStar API 클라이언트 (웹의 web/src/lib/api.ts, 안드로이드의 SalStarApi.kt와 같은 규칙)
 ///
-/// - 읽기는 토큰 없이 됩니다. 토큰이 있으면 실어서, 차단한 사람의 별이 빠지고 상세 조회가 1인 1회로 셉니다.
-/// - 쓰기·공감·신고·차단은 익명 토큰이 필요해서, 없으면 먼저 받아 저장합니다.
+/// - 읽기는 토큰 없이 됩니다. 토큰이 있으면 실어서, 내가 숨긴 글이 빠지고 상세 조회가 1인 1회로 셉니다.
+/// - 쓰기·공감·신고·숨기기는 익명 토큰이 필요해서, 없으면 먼저 받아 저장합니다.
 /// - 저장된 토큰이 거절되면 버리고 새로 받아 한 번 다시 시도합니다.
 /// - 클로즈드 베타 중이면 토큰을 받을 때 초대 코드가 필요합니다. 없거나 틀리면 `APIError.needsInvite`.
 public actor SalStarAPI {
@@ -131,7 +131,7 @@ public actor SalStarAPI {
 
     // MARK: 실시간
 
-    /// 실시간 스트림 요청. 토큰이 있으면 실어서 차단한 사람의 새 별을 받지 않습니다.
+    /// 실시간 스트림 요청. 토큰이 있으면 실어서 숨긴 글을 다시 받지 않습니다.
     public nonisolated func streamRequest() -> URLRequest {
         var request = URLRequest(url: baseURL.appendingPathComponent("api/v1/stream"))
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")

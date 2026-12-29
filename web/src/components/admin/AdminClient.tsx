@@ -3,10 +3,13 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 
 import {
+  type AdminReply,
   type AdminSession,
   type AdminStar,
+  type AuthorPause,
   type BlockedWord,
   type BlockedWordEvent,
+  type PauseDays,
   createAdminClient,
   describeEvent,
   starRefFromInput,
@@ -29,7 +32,7 @@ function formatTime(iso: string): string {
     : d.toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "short" });
 }
 
-/** 관리자 화면: 로그인 → 베타(지표·초대 코드·의견), 별 지우기, 금칙어 관리와 변경 이력 */
+/** 관리자 화면: 로그인 → 베타(지표·초대 코드·의견), 별 지우기와 쓰기 멈춤, 금칙어 관리와 변경 이력 */
 export default function AdminClient() {
   const [session, setSession] = useState<AdminSession | null>(null);
   const [checking, setChecking] = useState(true);
@@ -303,6 +306,8 @@ function StarRemoval({ admin }: { admin: Admin }) {
   const [stars, setStars] = useState<AdminStar[]>([]);
   const [total, setTotal] = useState(0);
   const [version, setVersion] = useState(0);
+  const [storiesOf, setStoriesOf] = useState<string | null>(null);
+  const [pauseVersion, setPauseVersion] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -356,16 +361,23 @@ function StarRemoval({ admin }: { admin: Admin }) {
     }
   }
 
+  function paused(made: AuthorPause) {
+    setError(null);
+    setNotice(`이 글을 쓴 사람은 ${formatTime(made.until)}까지 새 글을 쓸 수 없어요. 글은 그대로 있어요.`);
+    setPauseVersion((v) => v + 1);
+  }
+
   const pages = Math.max(1, Math.ceil(total / STAR_PER_PAGE));
   const searchingById = starRefFromInput(query) !== null;
 
   return (
     <section className="admin-card">
-      <h2>별 지우기</h2>
+      <h2>별 지우기·쓰기 멈춤</h2>
       <p className="muted admin-help">
         개인정보가 담긴 글이나 권리 침해·불법 정보 신고처럼 신고 수를 기다릴 수 없을 때 써요.
         목록에서 고르거나, 글에 들어 있는 말이나 별 공유 링크로 찾을 수 있어요. 지우면 본문과
-        반응 기록까지 사라져요.
+        반응 기록까지 사라져요. &quot;쓰기 멈춤&quot;은 별을 그대로 두고, 쓴 사람이 정한 날까지 새 별과
+        이야기를 쓰지 못하게 해요.
       </p>
 
       <div className="admin-toolbar" role="group" aria-label="어느 별을 볼지">
@@ -451,6 +463,12 @@ function StarRemoval({ admin }: { admin: Admin }) {
               </p>
               <div className="admin-row-actions">
                 <button
+                  onClick={() => setStoriesOf(storiesOf === star.id ? null : star.id)}
+                  aria-expanded={storiesOf === star.id}
+                >
+                  이야기 보기
+                </button>
+                <button
                   className="danger"
                   onClick={() => remove(star)}
                   disabled={busyId !== null}
@@ -458,6 +476,16 @@ function StarRemoval({ admin }: { admin: Admin }) {
                   {busyId === star.id ? "지우는 중…" : "지우기"}
                 </button>
               </div>
+              <PauseAuthor
+                onPause={(days, note) => admin.pauseAuthor(star.id, days, note).then(paused)}
+              />
+              {storiesOf === star.id && (
+                <StarStories
+                  admin={admin}
+                  starId={star.id}
+                  onPaused={paused}
+                />
+              )}
             </li>
           ))}
         </ul>
@@ -479,7 +507,166 @@ function StarRemoval({ admin }: { admin: Admin }) {
       {where === "live" && !searchingById && (
         <p className="muted admin-help">살아 있는 별은 최근 1,000개 안에서 찾아요.</p>
       )}
+      <Pauses admin={admin} version={pauseVersion} />
     </section>
+  );
+}
+
+/** 이 글을 쓴 사람의 쓰기 멈춤: 누르면 기간과 메모를 묻습니다. */
+function PauseAuthor({ onPause }: { onPause(days: PauseDays, note: string): Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [days, setDays] = useState<PauseDays>(7);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await onPause(days, note.trim());
+      setOpen(false);
+      setNote("");
+    } catch (err) {
+      setError(message(err, "쓰기를 멈추지 못했어요."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!open) return <button onClick={() => setOpen(true)}>쓰기 멈춤</button>;
+  return (
+    <form className="admin-toolbar" onSubmit={submit}>
+      <select
+        value={days}
+        onChange={(e) => setDays(Number(e.target.value) as PauseDays)}
+        aria-label="멈출 기간"
+      >
+        <option value={1}>1일</option>
+        <option value={7}>7일</option>
+        <option value={30}>30일</option>
+      </select>
+      <input
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        placeholder="이유 메모 (개인정보는 적지 마세요)"
+        aria-label="이유 메모"
+        maxLength={200}
+      />
+      <button className="primary" type="submit" disabled={busy}>
+        {busy ? "멈추는 중…" : "멈추기"}
+      </button>
+      <button type="button" className="quiet" onClick={() => setOpen(false)}>
+        취소
+      </button>
+      {error && <p className="notice error" role="alert">{error}</p>}
+    </form>
+  );
+}
+
+/** 별에 이어 쓴 이야기 목록. 이야기를 쓴 사람의 쓰기도 멈출 수 있습니다. */
+function StarStories({
+  admin,
+  starId,
+  onPaused,
+}: {
+  admin: Admin;
+  starId: string;
+  onPaused(made: AuthorPause): void;
+}) {
+  const [stories, setStories] = useState<AdminReply[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    admin
+      .listStories(starId)
+      .then((list) => {
+        if (!cancelled) setStories(list);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(message(e, "이야기를 불러오지 못했어요."));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [admin, starId]);
+
+  if (error) return <p className="notice error" role="alert">{error}</p>;
+  if (stories === null) return <p className="muted">불러오는 중…</p>;
+  if (stories.length === 0) return <p className="muted">이어 쓴 이야기가 없어요.</p>;
+  return (
+    <ul className="admin-words">
+      {stories.map((story) => (
+        <li key={story.id}>
+          <p className="admin-star-content">{story.content}</p>
+          <p className="muted admin-meta">
+            {STATUS_LABEL[story.status] ?? story.status} · {formatTime(story.created_at)} · 신고{" "}
+            {story.reports}
+          </p>
+          <PauseAuthor
+            onPause={(days, note) =>
+              admin.pauseStoryAuthor(starId, story.id, days, note).then(onPaused)
+            }
+          />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** 걸려 있는 쓰기 멈춤 목록. 누구인지는 보이지 않고, 메모와 기한으로 알아봅니다. */
+function Pauses({ admin, version }: { admin: Admin; version: number }) {
+  const [pauses, setPauses] = useState<AuthorPause[]>([]);
+  const [lifted, setLifted] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    admin
+      .listPauses()
+      .then((list) => {
+        if (cancelled) return;
+        setPauses(list);
+        setError(null);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(message(e, "쓰기 멈춤 목록을 불러오지 못했어요."));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [admin, version, lifted]);
+
+  if (pauses.length === 0 && !error) return null;
+  return (
+    <>
+      <h3>걸려 있는 쓰기 멈춤</h3>
+      {error && <p className="notice error" role="alert">{error}</p>}
+      <ul className="admin-words">
+        {pauses.map((p) => (
+          <li key={p.id}>
+            <p>{p.note || "(메모 없음)"}</p>
+            <p className="muted admin-meta">
+              {formatTime(p.until)}까지 · {p.by} · {formatTime(p.created_at)}에 멈춤
+            </p>
+            <div className="admin-row-actions">
+              <button
+                onClick={() =>
+                  admin
+                    .liftPause(p.id)
+                    .then(() => setLifted((v) => v + 1))
+                    .catch((e) => setError(message(e, "풀지 못했어요.")))
+                }
+              >
+                풀기
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 

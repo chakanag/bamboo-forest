@@ -186,9 +186,10 @@ button.quiet {
     left: 0.5rem;
     bottom: 0.5rem;
     width: auto;
-    /* 작은 휴대폰에서도 제목줄(안내문이 있을 때 약 17rem)을 덮지 않게 합니다. */
-    max-height: min(60vh, calc(100vh - 17.5rem));
-    max-height: min(60dvh, calc(100dvh - 17.5rem));
+    /* 작은 휴대폰에서도 제목줄과 들여다보는 별이 보이게 그 사이에 5rem을 남깁니다.
+       --topbar-height는 Universe가 재서 넣고, 재기 전에는 안내문이 있을 때의 높이(약 17rem)로 봅니다. */
+    max-height: min(60vh, calc(100vh - var(--topbar-height, 17.5rem) - 5.5rem));
+    max-height: min(60dvh, calc(100dvh - var(--topbar-height, 17.5rem) - 5.5rem));
   }
 }
 

@@ -10,6 +10,7 @@
 
 import { Application, Container, Graphics, Sprite, Text, Texture, Circle } from "pixi.js";
 
+import { NO_INSETS, aimAt, type Insets } from "@/lib/camera";
 import {
   EMPTY_COSMOS,
   galaxyBounds,
@@ -100,6 +101,7 @@ interface Camera {
   /** 화면 가운데에 올 월드 좌표 (확대 전 픽셀) */
   cx: number;
   cy: number;
+  slack: Insets;
 }
 
 function makeGlowTexture(): Texture {
@@ -157,6 +159,12 @@ export class UniverseScene {
   private positions = new Map<string, Point>();
   private zoom = 1;
   private camera: Camera | null = null;
+  /** 다가가 있는 별이나 은하. 사람이 직접 끌거나 확대하면 놓아줍니다. */
+  private followed: string | null = null;
+  /** 제목줄·패널이 가린 자리 */
+  private insets: Insets = NO_INSETS;
+  /** 가려진 별을 꺼내려고 우주 가장자리를 넘어 움직여도 되는 거리. 물러날수록 줄어 전체 보기에서는 0입니다. */
+  private slack: Insets = NO_INSETS;
   /** 이 별이 다 떨어지면 우주 전체로 물러납니다. */
   private zoomOutAfter: string | null = null;
   private onWheel = (e: WheelEvent) => this.handleWheel(e);
@@ -218,6 +226,7 @@ export class UniverseScene {
       const dy = e.global.y - this.drag.y;
       if (!this.drag.moved && dx * dx + dy * dy < 25) return;
       this.drag.moved = true;
+      this.followed = null;
       this.setWorldPosition(this.drag.wx + dx, this.drag.wy + dy);
     });
     const endDrag = () => {
@@ -235,8 +244,10 @@ export class UniverseScene {
   private setWorldPosition(x: number, y: number) {
     const sw = this.app.screen.width;
     const sh = this.app.screen.height;
-    this.world.x = Math.min(0, Math.max(sw - this.worldW * this.zoom, x));
-    this.world.y = Math.min(0, Math.max(sh - this.worldH * this.zoom, y));
+    const k = Math.min(1, Math.max(0, (this.zoom - 1) / (SYSTEM_ZOOM - 1)));
+    const { top, right, bottom, left } = this.slack;
+    this.world.x = Math.min(left * k, Math.max(sw - this.worldW * this.zoom - right * k, x));
+    this.world.y = Math.min(top * k, Math.max(sh - this.worldH * this.zoom - bottom * k, y));
     // 먼지는 절반 속도로 움직여 깊이감을 줍니다.
     this.dust.x = this.world.x * 0.5;
     this.dust.y = this.world.y * 0.5;
@@ -263,6 +274,17 @@ export class UniverseScene {
     } else {
       this.setWorldPosition(this.world.x, this.world.y);
     }
+    if (this.followed) this.approach(this.followed);
+  }
+
+  /** 제목줄·패널이 가린 자리가 바뀌면, 들여다보던 별을 보이는 곳으로 다시 옮깁니다. */
+  setInsets(insets: Insets) {
+    const same = (Object.keys(insets) as (keyof Insets)[]).every(
+      (side) => Math.abs(insets[side] - this.insets[side]) < 1,
+    );
+    if (same) return;
+    this.insets = insets;
+    if (this.followed) this.approach(this.followed);
   }
 
   private placeNode(node: StarNode) {
@@ -566,29 +588,54 @@ export class UniverseScene {
    * - null: 우주 전체로 물러납니다.
    */
   zoomTo(target: string | null) {
+    this.followed = target;
     // 들여다보던 별이 떨어지는 중이면, 다 떨어진 다음에 물러납니다.
     const watched = this.selectedId ? this.nodes.get(this.selectedId) : null;
     this.zoomOutAfter = target === null && watched?.leaving?.kind === "fall" ? watched.star.id : null;
     if (this.zoomOutAfter) return;
+    if (target !== null) {
+      this.approach(target);
+      return;
+    }
     const sw = this.app.screen.width;
     const sh = this.app.screen.height;
-    if (target === null) {
-      this.camera = { zoom: 1, cx: (sw / 2 - this.world.x) / this.zoom, cy: (sh / 2 - this.world.y) / this.zoom };
-    } else if (target.startsWith("galaxy:")) {
+    this.camera = {
+      zoom: 1,
+      cx: (sw / 2 - this.world.x) / this.zoom,
+      cy: (sh / 2 - this.world.y) / this.zoom,
+      slack: this.slack,
+    };
+    if (this.reducedMotion) this.applyCamera(1);
+  }
+
+  /** 별이나 은하에 다가갑니다. 제목줄·패널에 가려지지 않는 자리에 둡니다. */
+  private approach(target: string) {
+    const screen = { w: this.app.screen.width, h: this.app.screen.height };
+    const world = { w: this.worldW, h: this.worldH };
+    let zoom = SYSTEM_ZOOM;
+    let point: Point;
+    if (target.startsWith("galaxy:")) {
       const galaxy = this.cosmos.galaxies.find((g) => g.id === target.slice(7));
       if (!galaxy) return;
       const { center, span } = galaxyBounds(galaxy, this.positions);
-      const fit = Math.min(sw, sh) / Math.max(1, span * Math.min(this.worldW, this.worldH) * 2.4);
-      this.camera = {
-        zoom: clampZoom(fit),
-        cx: center.x * this.worldW,
-        cy: center.y * this.worldH,
-      };
+      zoom = clampZoom(Math.min(screen.w, screen.h) / Math.max(1, span * Math.min(world.w, world.h) * 2.4));
+      point = center;
     } else {
       const node = this.nodes.get(target);
       if (!node) return;
-      this.camera = { zoom: SYSTEM_ZOOM, cx: node.target.x * this.worldW, cy: node.target.y * this.worldH };
+      point = node.target;
     }
+    const aim = aimAt({ x: point.x * world.w, y: point.y * world.h }, zoom, screen, world, this.insets);
+    // setWorldPosition이 배율에 맞춰 줄이는 만큼 미리 늘려 둡니다.
+    const k = Math.min(1, (zoom - 1) / (SYSTEM_ZOOM - 1));
+    const grow = (v: number) => (k > 0 ? v / k : 0);
+    const { top, right, bottom, left } = aim.slack;
+    this.camera = {
+      zoom,
+      cx: aim.cx,
+      cy: aim.cy,
+      slack: { top: grow(top), right: grow(right), bottom: grow(bottom), left: grow(left) },
+    };
     if (this.reducedMotion) this.applyCamera(1);
   }
 
@@ -603,6 +650,8 @@ export class UniverseScene {
     const curCy = (sh / 2 - this.world.y) / this.zoom;
     const cx = curCx + (cam.cx - curCx) * k;
     const cy = curCy + (cam.cy - curCy) * k;
+    const lerp = (side: keyof Insets) => this.slack[side] + (cam.slack[side] - this.slack[side]) * k;
+    this.slack = { top: lerp("top"), right: lerp("right"), bottom: lerp("bottom"), left: lerp("left") };
     this.zoom = nextZoom;
     this.world.scale.set(this.zoom);
     this.setWorldPosition(sw / 2 - cx * this.zoom, sh / 2 - cy * this.zoom);
@@ -617,6 +666,7 @@ export class UniverseScene {
   private handleWheel(e: WheelEvent) {
     e.preventDefault();
     this.camera = null;
+    this.followed = null;
     const rect = this.app.canvas.getBoundingClientRect();
     const px = e.clientX - rect.left;
     const py = e.clientY - rect.top;
